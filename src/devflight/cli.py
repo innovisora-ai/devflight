@@ -1,0 +1,89 @@
+"""Command-line interface with offline checks and explicitly requested model advice."""
+
+import argparse
+import json
+import math
+import sys
+from pathlib import Path
+
+from devflight import __version__
+from devflight.advisor import MODEL, AdvisorError, advise, ai_payload
+from devflight.demo import demo_report
+from devflight.render import render
+from devflight.scanner import scan
+
+
+def parser():
+    root = argparse.ArgumentParser(
+        prog="devflight", description="Check developer setup drift and review upgrade plans."
+    )
+    root.add_argument("--version", action="version", version=__version__)
+    commands = root.add_subparsers(dest="command", required=True)
+    for command in ("check", "plan", "demo"):
+        sub = commands.add_parser(command)
+        sub.add_argument("--format", choices=("text", "json", "markdown"), default="text")
+        if command == "demo":
+            sub.add_argument("--offline", action="store_true", help="Demo is always offline.")
+            continue
+        sub.add_argument("--path", type=Path, default=Path.cwd())
+        sub.add_argument("--fail-on", choices=("fail", "warn"), default="fail")
+        sub.add_argument("--min-free-gb", type=float, default=2)
+        if command == "plan":
+            sub.add_argument("--ai", action="store_true", help="Add optional Bedrock Ergo advice.")
+            sub.add_argument(
+                "--send-report", action="store_true", help="Consent to send AI payload."
+            )
+            sub.add_argument(
+                "--preview-ai", action="store_true", help="Print exact payload; no network."
+            )
+            sub.add_argument("--region", default="us-east-1")
+            sub.add_argument("--model", choices=(MODEL, "global.amazon.ergo-1.0"), default=MODEL)
+            sub.add_argument("--profile")
+            sub.add_argument("--max-tokens", type=int, default=12000)
+    return root
+
+
+def main(argv=None) -> int:
+    arguments = parser()
+    args = arguments.parse_args(argv)
+    if args.command == "demo":
+        print(render(demo_report(), format=args.format, plan=True))
+        return 0
+    if not math.isfinite(args.min_free_gb) or args.min_free_gb < 0:
+        arguments.error("--min-free-gb must be a finite nonnegative number")
+    if args.command == "plan":
+        if args.ai and not args.send_report and not args.preview_ai:
+            arguments.error(
+                "AI sends minimal findings to your AWS account. Preview with "
+                "--preview-ai, then explicitly use --ai --send-report."
+            )
+        if args.send_report and not args.ai:
+            arguments.error("--send-report requires --ai")
+    try:
+        report = scan(args.path, min_free_gb=args.min_free_gb)
+    except (OSError, ValueError) as exc:
+        print(f"devflight: {exc}", file=sys.stderr)
+        return 2
+    if args.command == "plan" and args.preview_ai:
+        print(json.dumps(ai_payload(report), indent=2, ensure_ascii=True))
+        return report.exit_code(args.fail_on)
+    advice = None
+    error = None
+    if args.command == "plan" and args.ai:
+        try:
+            advice = advise(
+                report,
+                region=args.region,
+                model=args.model,
+                profile=args.profile,
+                max_tokens=args.max_tokens,
+            )
+        except AdvisorError as exc:
+            error = str(exc)
+    print(
+        render(
+            report, format=args.format, plan=args.command == "plan", advice=advice, ai_error=error
+        )
+    )
+    code = report.exit_code(args.fail_on)
+    return code or (2 if error else 0)

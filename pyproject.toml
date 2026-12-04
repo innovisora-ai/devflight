@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "innovisora-devflight"
+version = "0.1.0"
+description = "Check local developer setup drift and build reviewable upgrade plans."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+authors = [{name = "Innovisora AI"}]
+keywords = ["developer-tools", "diagnostics", "environment", "bedrock", "cli"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Topic :: Software Development",
+]
+dependencies = ["packaging>=24.2", "semantic-version>=2.10,<3"]
+
+[project.scripts]
+devflight = "devflight.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/innovisora-ai/devflight"
+Issues = "https://github.com/innovisora-ai/devflight/issues"
+Source = "https://github.com/innovisora-ai/devflight"
+
+[dependency-groups]
+dev = ["pytest>=8.3", "ruff>=0.11", "build>=1.2"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/devflight"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

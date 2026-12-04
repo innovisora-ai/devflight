@@ -1,0 +1,7 @@
+Devflight
+Copyright 2026 Innovisora AI contributors
+
+This project is licensed under the Apache License, Version 2.0.
+Amazon Ergo is an optional third-party model accessed through Amazon Bedrock.
+Amazon and AWS trademarks belong to their respective owners; no affiliation or
+endorsement is implied. Model weights are not bundled with this project.
