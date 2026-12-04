@@ -1,7 +1,6 @@
 """Non-recursive project checks. No installers, project scripts, or network calls."""
 
 import os
-import platform
 import re
 import shutil
 import tomllib
@@ -10,6 +9,7 @@ from pathlib import Path
 
 from devflight.devengines import inspect_devengines
 from devflight.files import ManifestError, parse_json, read_manifest
+from devflight.host import host_metadata
 from devflight.models import Finding, Report, Tool
 from devflight.probes import PROBES, inspect_tool, probe
 from devflight.requirements import compare, pins_compatible
@@ -36,7 +36,7 @@ def scan(
     root = root.resolve()
     if not root.is_dir():
         raise ValueError("Project path must be an existing directory.")
-    report = Report(platform.system(), platform.machine())
+    report = Report(*host_metadata())
     report.probe_policy = (
         "project-trusted"
         if trust_project_tools

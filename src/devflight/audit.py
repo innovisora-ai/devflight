@@ -1,12 +1,12 @@
 """Static local-development posture checks. No subprocesses or network calls."""
 
 import os
-import platform
 import stat
 import tomllib
 from pathlib import Path
 
 from devflight.files import ManifestError, parse_json, read_manifest
+from devflight.host import host_metadata
 from devflight.models import Finding, Report
 
 FILES = (
@@ -25,7 +25,7 @@ def audit(root: Path) -> Report:
     root = root.resolve()
     if not root.is_dir():
         raise ValueError("Project path must be an existing directory.")
-    report = Report(platform.system(), platform.machine(), scope="local-security")
+    report = Report(*host_metadata(), scope="local-security")
 
     def add(rule, status, title, evidence, file=None, action="Review this setting locally."):
         suffix = "." + file.replace("/", ".") if file else ""
