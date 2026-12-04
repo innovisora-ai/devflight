@@ -5,19 +5,25 @@ welcome. No messages or promotional posts have been sent automatically.
 
 ## Repository description
 
-Static local agent-configuration checks, Python/Node setup diagnostics, and reviewable
-plans. Includes native Claude Code and Codex secure-development skills.
+Language-agnostic security review gates, local agent checks and Python/Node setup
+diagnostics. Includes native Claude Code and Codex secure-development skills.
 
 ## Suggested announcement
 
-Devflight 0.2 inspects project agent settings and Python/Node setup without executing
-the checkout. It flags sandbox intent, hooks/MCP integrations needing review, contradictory
-version pins, contributor tooling requirements and ambiguous root lockfiles.
+Devflight 0.3 binds security review evidence to exact changed files and a reviewed policy,
+with baseline and risk-specific reviews. Stale, missing or unapproved evidence cannot pass.
+The gate never executes commands written in a review, and its Git adapter requires a
+trusted local checkout. Evidence binding does not prove tests ran or that an app is secure.
+
+Static audits and default Python/Node checks inspect supported project metadata without
+executing the checkout. Opt-in probes check trusted tools. Pinned real-project metadata
+tests exposed two fixed coverage gaps; actual Claude client tests verified the documented
+synthetic canary protections on macOS. See the linked validation reports for scope.
 
 Try the fictional offline demo:
 
 ```sh
-uvx --from git+https://github.com/innovisora-ai/devflight@v0.2.0 devflight demo --offline
+uvx --from git+https://github.com/innovisora-ai/devflight@v0.3.0 devflight demo --offline
 ```
 
 Checks are deterministic, with explicit unknown results and SARIF export. Version probes

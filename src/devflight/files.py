@@ -36,10 +36,12 @@ def _relative_parts(name: str) -> tuple[str, ...]:
     return path.parts
 
 
-def _read_regular_fd(fd: int, verify=None) -> bytes:
+def _read_regular_fd(fd: int, verify=None, *, reject_hardlinks=False) -> bytes:
     info = os.fstat(fd)
     if not stat.S_ISREG(info.st_mode):
         raise ManifestError("manifest is not a regular file")
+    if reject_hardlinks and info.st_nlink != 1:
+        raise ManifestError("multiply linked files are not inspected for change review")
     if info.st_size > MAX_MANIFEST_BYTES:
         raise ManifestError("manifest exceeds the 256 KiB limit")
     if verify is not None:
@@ -70,7 +72,7 @@ def _open_posix_root(root: Path) -> int:
         raise
 
 
-def _read_posix(root: Path, parts: tuple[str, ...]) -> bytes | None:
+def _read_posix(root: Path, parts: tuple[str, ...], *, reject_hardlinks=False) -> bytes | None:
     directory = _open_posix_root(root)
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
     try:
@@ -89,7 +91,7 @@ def _read_posix(root: Path, parts: tuple[str, ...]) -> bytes | None:
         except FileNotFoundError:
             return None
         try:
-            return _read_regular_fd(leaf)
+            return _read_regular_fd(leaf, reject_hardlinks=reject_hardlinks)
         finally:
             os.close(leaf)
     finally:
@@ -141,7 +143,7 @@ def _verify_windows_fd(root: Path, parts: tuple[str, ...], fd: int) -> None:
         )
 
 
-def _read_windows(root: Path, parts: tuple[str, ...]) -> bytes | None:
+def _read_windows(root: Path, parts: tuple[str, ...], *, reject_hardlinks=False) -> bytes | None:
     path = root
     for part in parts:
         path = path / part
@@ -153,13 +155,15 @@ def _read_windows(root: Path, parts: tuple[str, ...]) -> bytes | None:
     except FileNotFoundError:
         return None
     try:
-        return _read_regular_fd(leaf, lambda fd: _verify_windows_fd(root, parts, fd))
+        return _read_regular_fd(
+            leaf, lambda fd: _verify_windows_fd(root, parts, fd), reject_hardlinks=reject_hardlinks
+        )
     finally:
         os.close(leaf)
 
 
-def read_manifest(root: Path, name: str) -> str | None:
-    """Read a bounded named file; unverifiable locations produce an incomplete check.
+def read_bounded_bytes(root: Path, name: str, *, reject_hardlinks=False) -> bytes | None:
+    """Read exact bounded bytes; unverifiable locations produce an incomplete check.
 
     POSIX paths below the captured root use descriptor-relative no-follow opens.
     Windows verifies the opened handle's final path before reading content and
@@ -169,17 +173,24 @@ def read_manifest(root: Path, name: str) -> str | None:
     try:
         captured_root = Path(root).resolve(strict=True)
         if _POSIX_DESCRIPTOR_READS:
-            content = _read_posix(captured_root, parts)
+            content = _read_posix(captured_root, parts, reject_hardlinks=reject_hardlinks)
         elif os.name == "nt":
-            content = _read_windows(captured_root, parts)
+            content = _read_windows(captured_root, parts, reject_hardlinks=reject_hardlinks)
         else:
             raise ManifestError("manifest location cannot be verified on this platform")
-        if content is None:
-            return None
-        return content.decode("utf-8-sig")
+        return content
     except ManifestError:
         raise
     except (OSError, UnicodeError, ValueError, ImportError, AttributeError, NotImplementedError):
+        raise ManifestError("manifest could not be verified and read") from None
+
+
+def read_manifest(root: Path, name: str) -> str | None:
+    """Read a bounded UTF-8 manifest, accepting an optional UTF-8 byte-order mark."""
+    content = read_bounded_bytes(root, name)
+    try:
+        return None if content is None else content.decode("utf-8-sig")
+    except UnicodeError:
         raise ManifestError("manifest could not be verified and read as UTF-8") from None
 
 

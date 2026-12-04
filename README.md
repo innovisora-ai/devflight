@@ -2,16 +2,46 @@
 
 # Devflight
 
-**Inspect local agent setup and developer toolchain drift.**
+**Security review gates and agent workflows for developers using AI.**
 
 [![CI](https://github.com/innovisora-ai/devflight/actions/workflows/ci.yml/badge.svg)](https://github.com/innovisora-ai/devflight/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 
-Static project security checks, Python/Node compatibility, and reviewable plans.
+Language-agnostic change review, static agent checks, and Python/Node setup diagnostics.
 Includes native Codex and Claude Code secure-development skills.
 
 </div>
+
+## New: bind security review to the actual change
+
+**Devflight 0.3** adds a language-agnostic gate. It routes changed files to
+general, authorization, input, data, infrastructure and dependency reviews, then binds
+the evidence to exact file bytes and the reviewed base policy. Another edit makes the
+old review stale. Deleted authorization files still require review. The gate never
+executes commands written in the review.
+
+For a Go, Rust, Java, Python, JavaScript, C#, Ruby, PHP, C/C++ or other project, use
+the same workflow: define trust boundaries, implement an abuse-case test, retain its
+CI evidence, and obtain real human review. The [security playbook](docs/security-playbook.md)
+helps choose the test. No additional Python package dependency was added for the gate.
+
+```sh
+# Devflight 0.3 or later is required for the gate command.
+devflight gate --path . --base BASE_COMMIT_SHA --draft
+# Save and complete the unapproved draft using the guide, then evaluate it.
+devflight gate --path . --base BASE_COMMIT_SHA --format json
+```
+
+See the [complete gate guide](docs/security-gate.md) for safe draft saving, the JSON
+contract, limits and CI trust anchors. Gate passage establishes evidence presence and
+binding; it does not authenticate a reviewer, prove tests ran, or prove an app secure.
+Independent CI and protected PR review remain required.
+
+Review the tagged release source before installing Devflight. For development, install
+a reviewed checkout in an isolated environment with `uv sync --locked` and use
+`uv run --no-sync devflight ...`. Never install the application you intend to inspect
+just to perform its initial static audit.
 
 ## Start with a static audit
 
@@ -19,7 +49,7 @@ Requires Python 3.11+ and a trusted installation of Devflight. Inspecting a chec
 never requires installing or running that checkout's dependencies.
 
 ```sh
-uv tool install git+https://github.com/innovisora-ai/devflight@v0.2.0
+uv tool install git+https://github.com/innovisora-ai/devflight@v0.3.0
 devflight audit --path /path/to/checkout
 ```
 
@@ -66,6 +96,7 @@ unsafe executable is refused rather than silently replaced with another runtime.
 | Python | `pyproject.toml` → `project.requires-python`, numeric `.python-version` pins; PEP 440 semantics |
 | Node | `package.json` → `engines.node`, numeric `.nvmrc` and `.node-version`; stable npm ranges |
 | Contributor tooling | `devEngines.runtime` / `devEngines.packageManager` object forms, including error/warn/ignore policy |
+| Selected manager engines | `engines.npm/pnpm/yarn/bun` when that manager is selected; pin/range consistency is checked independently |
 | Declaration consistency | Numeric pin release families versus ranges, independently of observed runtime versions |
 | Required tools | Git, relevant runtimes, declared/inferred manager, uv for `uv.lock`, Docker for `Dockerfile` |
 | Lockfiles | Warnings for ambiguity/migration; a stale lockfile does not require its unused manager |
@@ -91,6 +122,35 @@ hooks, MCP servers, tool grants or credential configuration are installed. The C
 settings template is opt-in and must be checked in the actual client; inherited settings,
 unsupported platforms and non-shell tools have separate boundaries.
 
+The expanded workflow covers threat modeling, object/tenant authorization, injection,
+SSRF, uploads, sessions/CSRF, secret handling, trusted dependencies, safe cryptography,
+CI evidence and rollback. Agents may prepare unapproved review drafts; they must not
+invent test results or impersonate human approval. The [playbook](docs/security-playbook.md)
+applies across languages; ecosystem-specific tools remain the application's responsibility.
+
+## What it found on real projects
+
+We inspected pinned metadata from eight public repositories without installing or
+executing their code. [The field report](docs/field-test-2026-12-04.md) includes exact
+source commits, scope, outcomes and false-positive fixes.
+
+| Project | Useful local finding |
+| --- | --- |
+| Flask, FastAPI, HTTPX, pip | PATH Python 3.9.6 was below each declared minimum |
+| FastAPI | Python 3.14.7 passed the package range but failed its contributor pin to 3.11 |
+| Vite / SvelteKit | Installed pnpm 11.25.0 did not match their pnpm 12 pins |
+| Prettier | Declared Yarn 4.19.0 was absent |
+| Express | Valid `>= 18` exposed a Devflight parser gap; the fix agrees with npm's canonical semver library |
+
+These are preflight/setup findings, not upstream vulnerability claims. Full application
+builds, dependency resolution and penetration tests were outside this sample.
+
+The [actual Claude CLI sandbox test](docs/claude-live-validation.md) passed root/nested
+dotenv denial, synthetic credential protection, environment scrubbing, permitted writes
+and the tested loopback denial. Its reproducible harness uses only Python's standard
+library and a local scripted API; a separate Haiku 5.5 Bedrock run confirmed actual Bash
+file denials and environment scrubbing with a real model.
+
 ## Reports and CI
 
 ```sh
@@ -115,7 +175,7 @@ coverage notes; that means no failure was found on the inspected surfaces, not t
 checkout or workstation is secure. The fictional demo always returns `0`:
 
 ```sh
-uvx --from git+https://github.com/innovisora-ai/devflight@v0.2.0 devflight demo --offline
+uvx --from git+https://github.com/innovisora-ai/devflight@v0.3.0 devflight demo --offline
 ```
 
 ## Optional Amazon Ergo advice

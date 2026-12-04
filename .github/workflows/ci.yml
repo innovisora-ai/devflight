@@ -27,7 +27,14 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: uv sync --locked
       - run: uv run --no-sync ruff check .
-      - run: uv run --no-sync pytest -q
+      - run: uv run --no-sync pytest -q --junitxml=reports/pytest.xml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pytest-${{ matrix.os }}-${{ matrix.python }}
+          path: reports/pytest.xml
+          if-no-files-found: error
+          retention-days: 7
       - run: uv run --no-sync devflight demo --offline
       - run: uv run --no-sync devflight audit --path . --format sarif
       - run: uv build
