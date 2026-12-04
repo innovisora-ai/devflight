@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 — proposed, awaiting maintainer approval
+## 0.3.0 — December 4, 2026
 
 - Add a language-agnostic security review gate binding required evidence to exact changed
   file bytes and reviewed policy, with mandatory general review and deleted-file coverage.

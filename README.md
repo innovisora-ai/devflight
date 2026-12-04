@@ -15,7 +15,7 @@ Includes native Codex and Claude Code secure-development skills.
 
 ## New: bind security review to the actual change
 
-The proposed **0.3 preview** adds a language-agnostic gate. It routes changed files to
+**Devflight 0.3** adds a language-agnostic gate. It routes changed files to
 general, authorization, input, data, infrastructure and dependency reviews, then binds
 the evidence to exact file bytes and the reviewed base policy. Another edit makes the
 old review stale. Deleted authorization files still require review. The gate never
@@ -27,7 +27,7 @@ CI evidence, and obtain real human review. The [security playbook](docs/security
 helps choose the test. No additional Python package dependency was added for the gate.
 
 ```sh
-# Reviewed 0.3 source required; published 0.2 does not contain the gate command.
+# Devflight 0.3 or later is required for the gate command.
 devflight gate --path . --base BASE_COMMIT_SHA --draft
 # Save and complete the unapproved draft using the guide, then evaluate it.
 devflight gate --path . --base BASE_COMMIT_SHA --format json
@@ -36,13 +36,12 @@ devflight gate --path . --base BASE_COMMIT_SHA --format json
 See the [complete gate guide](docs/security-gate.md) for safe draft saving, the JSON
 contract, limits and CI trust anchors. Gate passage establishes evidence presence and
 binding; it does not authenticate a reviewer, prove tests ran, or prove an app secure.
-Independent CI and protected PR review remain required. This preview is awaiting the
-maintainer's approval; it has not been merged or released automatically.
+Independent CI and protected PR review remain required.
 
-To try this preview, first review the source on `feature/secure-development-gate`, then
-install that reviewed checkout in an isolated environment with `uv sync --locked`.
-Use `uv run --no-sync devflight ...` from that checkout. Never install the application
-you intend to inspect just to perform its initial static audit.
+Review the tagged release source before installing Devflight. For development, install
+a reviewed checkout in an isolated environment with `uv sync --locked` and use
+`uv run --no-sync devflight ...`. Never install the application you intend to inspect
+just to perform its initial static audit.
 
 ## Start with a static audit
 
@@ -50,7 +49,7 @@ Requires Python 3.11+ and a trusted installation of Devflight. Inspecting a chec
 never requires installing or running that checkout's dependencies.
 
 ```sh
-uv tool install git+https://github.com/innovisora-ai/devflight@v0.2.0
+uv tool install git+https://github.com/innovisora-ai/devflight@v0.3.0
 devflight audit --path /path/to/checkout
 ```
 
@@ -176,7 +175,7 @@ coverage notes; that means no failure was found on the inspected surfaces, not t
 checkout or workstation is secure. The fictional demo always returns `0`:
 
 ```sh
-uvx --from git+https://github.com/innovisora-ai/devflight@v0.2.0 devflight demo --offline
+uvx --from git+https://github.com/innovisora-ai/devflight@v0.3.0 devflight demo --offline
 ```
 
 ## Optional Amazon Ergo advice

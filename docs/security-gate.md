@@ -13,9 +13,9 @@ that a test ran. Keep independent CI and GitHub human review as separate require
 
 ## Prepare a review
 
-Use a reviewed Devflight installation with the new `gate` command. This command is in
-the proposed 0.3 source; the published 0.2 release does not contain it. Review and install
-the PR source in an isolated environment before trying its executable code.
+Use a reviewed Devflight 0.3 or later installation with the `gate` command. Review the
+tagged source and install Devflight in an isolated environment before trying its
+executable code. Earlier releases do not contain this command.
 
 Commit the app changes first and select the actual full base commit SHA from the PR.
 Run from the Git worktree root. The Git adapter refuses other dirty/untracked files,
