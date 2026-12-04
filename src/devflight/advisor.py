@@ -189,6 +189,9 @@ def known_id(identifier) -> bool:
         ".node-version",
         "package.json#engines.node",
         "package.json#engines.npm",
+        "package.json#engines.pnpm",
+        "package.json#engines.yarn",
+        "package.json#engines.bun",
         "package.json#packageManager",
         "package.json#devEngines.runtime",
         "package.json#devEngines.packageManager",
@@ -215,6 +218,7 @@ def known_id(identifier) -> bool:
         "consistency.devengines.packageManager",
         "consistency.devengines.runtime.nvmrc",
         "consistency.devengines.runtime.node-version",
+        "consistency.engines.packageManager",
     }
     fixed.update("tool." + name for name in PROBES)
     fixed.update("requirement." + name for name in sources)

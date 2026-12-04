@@ -367,6 +367,37 @@ def scan(
         )
     if "node" in engines:
         requirement_check("node", engines["node"], "package.json#engines.node")
+    # An engines entry constrains the selected manager; it does not select every
+    # manager listed by a package or make an unused tool a prerequisite.
+    for selected_manager in LOCKFILES:
+        if selected_manager in required and selected_manager in engines:
+            requirement_check(
+                selected_manager,
+                engines[selected_manager],
+                "package.json#engines." + selected_manager,
+            )
+    if manager_requirement is not None and manager in engines:
+        compatible = pins_compatible(manager, manager_requirement, engines[manager])
+        report.findings.append(
+            Finding(
+                "consistency.engines.packageManager",
+                "unknown" if compatible is None else ("pass" if compatible else "fail"),
+                "Package manager pin and engine consistency",
+                "Compared packageManager with its matching engines entry independently "
+                "of the installed manager. "
+                + (
+                    "Unsupported syntax prevents a conclusion."
+                    if compatible is None
+                    else "The declared release families overlap."
+                    if compatible
+                    else "No supported stable release satisfies both declarations."
+                ),
+                "Review the manager pin and matching engine range with the maintainers.",
+                "Rerun declaration checks before selecting or installing a manager.",
+                ROLLBACK,
+                "package.json",
+            )
+        )
     for name, content in node_pins:
         if content is not None:
             requirement_check("node", content.strip(), name, pin=True)

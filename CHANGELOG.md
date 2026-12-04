@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.0 — proposed, awaiting maintainer approval
+
+- Add a language-agnostic security review gate binding required evidence to exact changed
+  file bytes and reviewed policy, with mandatory general review and deleted-file coverage.
+- Add an explicit bounded Git inventory adapter, unapproved JSON drafts, trusted-base policy,
+  dirty/index/config checks and inert review commands. No new package dependencies.
+- Expand portable Codex/Claude skills and the application security playbook; human approval
+  cannot be delegated to an agent. Main requires PR review and all platform CI checks.
+- Publish reproducible actual-Claude sandbox tests and a real Haiku 5.5 Bedrock confirmation.
+- Validate pinned metadata from eight Python/Node repositories. Fix npm comparator whitespace
+  and selected package-manager engine coverage using the observed Express/SvelteKit cases.
+
+The gate checks evidence presence and binding, not test execution, identity or freedom
+from vulnerabilities. Its new Git command opts into trusted Git processes; static audit
+and default compatibility checks retain their no-child-process/no-network behavior.
+
 ## 0.2.0 — December 4, 2026
 
 - Add an always-static local agent/security posture audit and SARIF 2.1.0 reports.

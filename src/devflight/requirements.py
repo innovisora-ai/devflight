@@ -58,6 +58,10 @@ def _matcher(tool: str, requirement: object) -> Callable[[str], bool]:
     # version excluded by an explicit upper bound. Do not turn that into a pass.
     if not re.fullmatch(r"[0-9vVxX*.<>=~^| \t-]+", value) or re.search(r"\d-[0-9A-Za-z]", value):
         raise ValueError("npm prerelease/build ranges are unsupported")
+    # npm's comparator trimming accepts e.g. Express's ">= 18", while
+    # semantic-version requires ">=18". Normalize only operator-to-version
+    # horizontal whitespace; keep comparator sets, ORs and hyphen ranges intact.
+    value = re.sub(r"(^|[ \t]|\|\|)(>=|<=|>|<|=|~|\^)[ \t]+(?=[vV]?[0-9xX*])", r"\1\2", value)
     specifiers = NpmSpec(value.removeprefix("v"))
     return lambda version: specifiers.match(SemVersion.coerce(version.removeprefix("v")))
 

@@ -10,6 +10,8 @@ from devflight import __version__
 from devflight.advisor import MODEL, AdvisorError, advise, ai_payload
 from devflight.audit import audit
 from devflight.demo import demo_report
+from devflight.gate import GateError
+from devflight.git_gate import failure, inspect_change
 from devflight.render import render
 from devflight.scanner import scan
 
@@ -20,6 +22,12 @@ def parser():
     )
     root.add_argument("--version", action="version", version=__version__)
     commands = root.add_subparsers(dest="command", required=True)
+    gate = commands.add_parser("gate", help="Review an explicit committed Git change.")
+    gate.add_argument("--path", type=Path, default=Path.cwd())
+    gate.add_argument("--base", required=True, help="Full trusted base commit SHA.")
+    gate.add_argument("--head", help="Full head SHA; defaults to checked-out HEAD.")
+    gate.add_argument("--format", choices=("text", "json"), default="text")
+    gate.add_argument("--draft", action="store_true", help="Print an unapproved JSON review draft.")
     for command in ("check", "plan", "demo", "audit"):
         sub = commands.add_parser(command)
         formats = (
@@ -64,6 +72,20 @@ def parser():
 def main(argv=None) -> int:
     arguments = parser()
     args = arguments.parse_args(argv)
+    if args.command == "gate":
+        try:
+            data, code = inspect_change(args.path, args.base, head=args.head, draft=args.draft)
+        except (GateError, OSError, ValueError, RuntimeError):
+            data, code = failure(), 2
+        if args.format == "json" or args.draft:
+            print(json.dumps(data, indent=2, ensure_ascii=True))
+        else:
+            print("DEVFLIGHT SECURITY REVIEW GATE | " + data["status"].upper())
+            print("Required categories: " + ", ".join(data.get("required_categories", [])))
+            for item in data.get("findings", []):
+                print(item["id"] + ": " + item["message"])
+            print("Evidence presence and hashes do not prove tests ran or an app is secure.")
+        return code
     if args.command == "demo":
         print(render(demo_report(), format=args.format, plan=True))
         return 0

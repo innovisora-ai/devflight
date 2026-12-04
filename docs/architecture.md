@@ -62,3 +62,20 @@ One selected root, PATH runtime selection and an explicit supported grammar. No 
 monorepo discovery, arbitrary virtual-environment/IDE detection, CVE feed, latest-release lookup,
 full secret scan, installed dependency execution or effective provider/OS policy evaluation.
 Repository skills are guidance; use provider permissions and outer isolation for enforcement.
+
+## Language-agnostic review gate
+
+`gate.py` adds a data-only v1 contract: bounded explicit present/deleted file inventory,
+exact-byte SHA-256, immutable baseline review boundaries, policy digest, inert declared
+test evidence and explicit human attestation. Evidence presence/binding is verified;
+test execution, reviewer identity and explicit-inventory completeness are not.
+
+`git_gate.py` is an explicit opt-in adapter. It derives tracked changes between full
+commit IDs using bounded trusted Git processes, requires the selected head and a clean
+supported index, and reads policy from the caller's trusted base. It rejects local config
+includes and partial clones; ignored files remain outside committed scope. Exactly one
+fixed inert review JSON file is excluded to avoid a self-hash cycle. Git metadata and
+the installation must be reviewed/trusted; this is not hostile-worktree containment.
+
+See [the gate trust model and workflow](security-gate.md). Human PR review and independent
+CI remain separate controls. Changing evidence to claim success cannot make a test true.

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "innovisora-devflight"
-version = "0.2.0"
+version = "0.3.0"
 description = "Static agent-security checks, developer setup diagnostics, and reviewable plans."
 readme = "README.md"
 requires-python = ">=3.11"

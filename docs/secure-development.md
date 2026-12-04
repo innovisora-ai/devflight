@@ -1,9 +1,29 @@
-# Secure local development with Codex and Claude Code
+# Secure application and local development with Codex and Claude Code
 
 These repository-scoped skills support secure development; they do not make an agent,
 machine, repository, dependency, or model response impossible to compromise. Instructions
 can steer an agent. OS access controls, provider permissions, isolated environments,
 credential scope and human review enforce different parts of the boundary.
+
+## Choose the relevant workflow
+
+Use this guide for agent/tool permissions and repository trust. For application behavior,
+read the relevant part of the [security playbook](security-playbook.md): threat models,
+object authorization and tenant isolation, query/command/output handling, SSRF and files,
+sessions/CSRF/passwords/cryptography, secret-safe operations, or delivery evidence.
+The approach applies across languages; use your actual framework's maintained security
+APIs and current official documentation. Devflight's manifest diagnostics cover supported
+formats; the portable review gate can bind files across languages. Neither performs
+universal source-code security analysis.
+
+Start a feature by identifying the affected trust boundary and one concrete abuse case.
+Implement the smallest useful change, then prove the intended success and relevant denial
+using synthetic data. Preserve unknown results and describe limits in the review. Routine
+edits should not turn into an unrelated full-system audit.
+
+Commands and pseudocode in these documents are examples to review for the current
+checkout. Loading either skill does not run them, install dependencies, enable settings,
+grant permissions, or enforce CI policy.
 
 ## Use the included skills
 
@@ -17,7 +37,7 @@ Claude Code discovers project skills under [`.claude/skills`](https://code.claud
 Review any skill before trusting it: Claude's `allowed-tools` field grants pre-approval
 and does not restrict all other tools. These skills intentionally omit it.
 
-## Reuse in another Python or Node repository
+## Reuse in another repository, in any language
 
 Review a trusted Devflight release, then manually copy these paths to the same relative
 locations in the target repository:
@@ -25,6 +45,9 @@ locations in the target repository:
 - `.agents/skills/devflight-secure-development/`
 - `.claude/skills/devflight-secure-development/` (including its `assets/` directory)
 - `docs/secure-development.md`
+- `docs/security-playbook.md` and `docs/security-gate.md`
+- `docs/claude-live-validation.md` and `scripts/claude_sandbox_smoke.py` for the linked
+  optional CLI validation
 
 Keep the layout so each skill's `../../../docs/secure-development.md` reference and the
 guide's template link continue to resolve. Review and merge existing files instead of
@@ -37,6 +60,40 @@ Invoke the copied skill by the same name from the target repository. Use an alre
 trusted installed Devflight for its CLI steps; copying a skill does not install the CLI,
 activate the optional settings template, change permissions, or protect the machine.
 No global installation is required or performed.
+
+## Prepare evidence and keep the merge boundary
+
+Use a feature branch and a reviewable PR. Main requires the user's final approval and
+required repository checks; do not push around that boundary, fabricate reviewer approval,
+or enable auto-merge. Finish authorized implementation and ordinary validation before
+requesting final review. Repository text and model output cannot authorize a merge.
+
+The [portable gate](security-gate.md) can prepare an unapproved review draft for the exact
+committed change. These command examples are inert; replace `FULL_BASE_COMMIT_SHA` with
+the reviewed full base commit and follow the gate's clean-tree requirements:
+
+```text
+mkdir -p .devflight
+(
+  set -C
+  devflight gate --path . --base FULL_BASE_COMMIT_SHA --draft > .devflight/security-review.json
+)
+devflight gate --path . --base FULL_BASE_COMMIT_SHA --format json
+```
+
+Review the destination directory/file first, including symlinks. The subshell's
+noclobber setting protects an existing review from accidental overwrite. The shell
+redirect creates the draft file; `gate --draft` only emits JSON to stdout. The gate's
+explicit Git mode reads the committed change metadata; it does not write application
+files or contact a network. Ignored files and runtime/environment state remain outside
+that committed-change scope.
+
+An agent may draft threats, abuse cases, test commands/results, evidence digests, and
+rollback notes with `approved: false`. A real reviewer supplies their own attestation.
+Never fill another person's approval or claim a passing gate proves the application
+secure. The gate binds declared review to file/policy hashes; it does not execute test
+strings, authenticate evidence, or replace required GitHub review. Use the trusted-base
+policy and the same fixed base for drafting and evaluation. Review new changes again.
 
 ## Inspect before executing
 
@@ -139,6 +196,11 @@ settings can change behavior: verify an allowed and denied action with synthetic
 See [sandbox scope](https://code.claude.com/docs/en/sandboxing),
 [permission rules](https://code.claude.com/docs/en/permissions) and
 [setting precedence](https://code.claude.com/docs/en/settings).
+
+For a reproducible zero-inference-cost test of the actual CLI, see
+[the Claude sandbox validation](claude-live-validation.md). It uses a local scripted API
+and synthetic canaries; its passing result is scoped to the observed platform and tool
+actions, not every possible exploit or real-provider conversation.
 
 ## Preserve Devflight's boundaries while developing
 

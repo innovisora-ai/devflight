@@ -1,0 +1,10 @@
+{
+  "schema_version": "1",
+  "boundaries": {
+    "auth": ["src/devflight/advisor.py", "src/devflight/gate.py"],
+    "input": ["src/devflight/files.py", "src/devflight/requirements.py"],
+    "data": ["src/devflight/render.py", "src/devflight/sarif.py"],
+    "infra": ["src/devflight/git_gate.py", "scripts/**", ".devflight/**"],
+    "deps": ["pyproject.toml", "uv.lock"]
+  }
+}

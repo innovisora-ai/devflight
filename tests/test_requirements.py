@@ -104,3 +104,33 @@ def test_consistency_has_no_runtime_or_process_dependency(monkeypatch):
 def test_oversized_inputs_are_incomplete():
     assert compare("python", "3.12", ">=" + "3" * 300) is None
     assert pins_compatible("node", "22", ">=" + "3" * 300) is None
+
+
+@pytest.mark.parametrize(
+    ("version", "requirement", "expected"),
+    [
+        ("26.3.1", ">= 18", True),
+        ("18.17.0", ">= 18 < 20", True),
+        ("20.0.0", ">= 18 < 20", False),
+        ("22.14.5", "^ 20.19.0||>= 22.12.0", True),
+        ("20.20.0", "^ 20.19.0||>= 22.12.0", True),
+        ("18.2.0", "~ 18.1", False),
+        ("18.1.2", "~\t18.1", True),
+        ("24.3.1", "22 - 24", True),
+        ("25.0.0", "22 - 24", False),
+        ("22.0.0", ">= 22.0.0-alpha", None),
+        ("22.0.0", ">22.0.0-1 < 22.0.0", None),
+        ("22.0.0", "< = 20", None),
+        ("22.0.0", "> > 20", None),
+        ("22.0.0", ">=\n18", None),
+    ],
+)
+def test_npm_operator_spacing_preserves_ranges_and_unsupported_syntax(
+    version, requirement, expected
+):
+    assert compare("node", version, requirement) is expected
+
+
+def test_partial_pin_consistency_accepts_spaced_comparators():
+    assert pins_compatible("node", "18", ">= 18.5 < 19") is True
+    assert pins_compatible("node", "18", ">= 20") is False

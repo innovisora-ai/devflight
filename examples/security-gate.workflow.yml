@@ -1,0 +1,47 @@
+# Copy to .github/workflows/ only after reviewing this bootstrap.
+# Manual, maintainer-selected commit IDs keep the checker separate from app code.
+name: Security review gate
+on:
+  workflow_dispatch:
+    inputs:
+      checker_commit:
+        description: Full immutable Devflight commit you have reviewed
+        required: true
+      base_commit:
+        description: Full trusted application PR base commit
+        required: true
+      head_commit:
+        description: Full application head commit to review
+        required: true
+permissions:
+  contents: read
+jobs:
+  security-review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: innovisora-ai/devflight
+          ref: ${{ inputs.checker_commit }}
+          path: trusted-checker
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.14'
+      - run: uv sync --directory trusted-checker --locked --no-dev
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.head_commit }}
+          path: subject
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Evaluate declared security evidence
+        env:
+          BASE_COMMIT: ${{ inputs.base_commit }}
+          HEAD_COMMIT: ${{ inputs.head_commit }}
+        run: >-
+          uv run --directory trusted-checker --no-sync devflight gate
+          --path "$GITHUB_WORKSPACE/subject"
+          --base "$BASE_COMMIT" --head "$HEAD_COMMIT" --format json
+# This evaluates declarations/hashes; it never executes application tests.
+# Keep real CI and required PR approvals as separate protected checks.
