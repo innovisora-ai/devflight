@@ -12,6 +12,7 @@ class Finding:
     recommendation: str = ""
     validation: str = ""
     rollback: str = ""
+    file: str | None = None
 
 
 @dataclass
@@ -20,6 +21,7 @@ class Tool:
     status: str
     version: str | None = None
     executable: str | None = None
+    reason: str | None = None
 
 
 @dataclass
@@ -28,8 +30,9 @@ class Report:
     architecture: str
     findings: list[Finding] = field(default_factory=list)
     tools: list[Tool] = field(default_factory=list)
-    schema_version: str = "1.0"
+    schema_version: str = "1.1"
     scope: str = "project-root"
+    probe_policy: str = "static"
 
     def to_dict(self) -> dict:
         return asdict(self)

@@ -1,24 +1,19 @@
 """Non-recursive project checks. No installers, project scripts, or network calls."""
 
-import json
 import os
-import platform
 import re
 import shutil
-import stat
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from packaging.specifiers import InvalidSpecifier, SpecifierSet
-from packaging.version import InvalidVersion, Version
-from semantic_version import NpmSpec
-from semantic_version import Version as SemVersion
-
+from devflight.devengines import inspect_devengines
+from devflight.files import ManifestError, parse_json, read_manifest
+from devflight.host import host_metadata
 from devflight.models import Finding, Report, Tool
-from devflight.probes import PROBES, probe
+from devflight.probes import PROBES, inspect_tool, probe
+from devflight.requirements import compare, pins_compatible
 
-MAX_MANIFEST_BYTES = 262144
 LOCKFILES = {
     "npm": ("package-lock.json", "npm-shrinkwrap.json"),
     "pnpm": ("pnpm-lock.yaml",),
@@ -30,61 +25,23 @@ ROLLBACK = (
 )
 
 
-class ManifestError(ValueError):
-    pass
-
-
-def read_manifest(root: Path, name: str) -> str | None:
-    path = root / name
-    try:
-        for part in [path, *path.parents]:
-            if part == root:
-                break
-            if part.is_symlink():
-                raise ManifestError("symlinked manifest or parent is not inspected")
-        if not path.exists():
-            return None
-        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-        with os.fdopen(os.open(path, flags), "rb") as handle:
-            info = os.fstat(handle.fileno())
-            if not stat.S_ISREG(info.st_mode):
-                raise ManifestError("manifest is not a regular file")
-            if info.st_size > MAX_MANIFEST_BYTES:
-                raise ManifestError("manifest exceeds the 256 KiB limit")
-            content = handle.read(MAX_MANIFEST_BYTES + 1)
-        if len(content) > MAX_MANIFEST_BYTES:
-            raise ManifestError("manifest exceeds the 256 KiB limit")
-        return content.decode("utf-8-sig")
-    except ManifestError:
-        raise
-    except (OSError, UnicodeError) as exc:
-        raise ManifestError("manifest could not be safely read as UTF-8") from exc
-
-
-def compare(tool: str, version: str, requirement: str, *, pin: bool = False) -> bool:
-    """Use PEP 440 for Python and npm's range semantics for Node/package managers."""
-    if len(requirement) > 200 or "===" in requirement:
-        raise ValueError("unsupported requirement")
-    requirement = requirement.strip()
-    if not requirement:
-        raise ValueError("empty requirement")
-    if tool == "python":
-        if pin:
-            if not re.fullmatch(r"\d+\.\d+(?:\.\d+)?", requirement):
-                raise ValueError("unsupported Python pin")
-            requirement = "==" + requirement + (".*" if requirement.count(".") == 1 else "")
-        specifiers = SpecifierSet(requirement)
-        return specifiers.contains(Version(version), prereleases=bool(specifiers.prereleases))
-    if pin and not re.fullmatch(r"v?\d+(?:\.\d+){0,2}", requirement):
-        raise ValueError("unsupported numeric pin")
-    return NpmSpec(requirement.removeprefix("v")).match(SemVersion.coerce(version))
-
-
-def scan(root: Path, *, min_free_gb: float = 2, probe_fn=probe) -> Report:
+def scan(
+    root: Path,
+    *,
+    min_free_gb: float = 2,
+    probe_tools: bool = False,
+    trust_project_tools: bool = False,
+    probe_fn=None,
+) -> Report:
     root = root.resolve()
     if not root.is_dir():
         raise ValueError("Project path must be an existing directory.")
-    report = Report(platform.system(), platform.machine())
+    report = Report(*host_metadata())
+    report.probe_policy = (
+        "project-trusted"
+        if trust_project_tools
+        else ("external-tools" if probe_tools else "static")
+    )
     loaded: dict[str, str | None] = {}
 
     def load(name):
@@ -111,7 +68,7 @@ def scan(root: Path, *, min_free_gb: float = 2, probe_fn=probe) -> Report:
     node_text = load("package.json")
     python_text = load("pyproject.toml")
     for name, content, parser in [
-        ("package.json", node_text, json.loads),
+        ("package.json", node_text, parse_json),
         ("pyproject.toml", python_text, tomllib.loads),
     ]:
         if content is not None:
@@ -140,18 +97,21 @@ def scan(root: Path, *, min_free_gb: float = 2, probe_fn=probe) -> Report:
     has_python = python_text is not None or python_pin is not None
     has_node = node_text is not None or any(value is not None for _, value in node_pins)
     required = {"git"}
+    optional_severity = {}
+    dev_requirements, dev_findings = inspect_devengines(package)
+    report.findings.extend(dev_findings)
     if has_python:
         required.add("python")
     if has_node:
         required.add("node")
     managers = [m for m, files in LOCKFILES.items() if any((root / f).is_file() for f in files)]
-    required.update(managers)
     if (root / "uv.lock").is_file():
         required.add("uv")
     if (root / "Dockerfile").is_file():
         required.add("docker")
     manager_spec = package.get("packageManager")
     manager_requirement = None
+    manager = None
     if manager_spec is not None:
         match = re.fullmatch(
             r"(npm|pnpm|yarn|bun)@(\d+\.\d+\.\d+)(?:\+sha\d+\.[a-fA-F0-9]+)?",
@@ -184,12 +144,107 @@ def scan(root: Path, *, min_free_gb: float = 2, probe_fn=probe) -> Report:
                     "No changes made.",
                 )
             )
+    # Stale/migrating lockfiles do not make every package manager a prerequisite.
+    if manager is None and len(managers) == 1:
+        required.add(managers[0])
+    for declaration in dev_requirements:
+        name = declaration["tool"]
+        if name not in required:
+            optional_severity[name] = "warn" if declaration["on_fail"] == "warn" else "fail"
+        required.add(name)
+    # Prefer explicit declarations over incidental lockfile families.
+    dev_managers = [r["tool"] for r in dev_requirements if r["source"].endswith(".packageManager")]
+    dev_manager_declaration = next(
+        (r for r in dev_requirements if r["source"].endswith(".packageManager")), None
+    )
+    if dev_managers and manager is None:
+        for inferred in managers:
+            if inferred not in dev_managers:
+                required.discard(inferred)
+        if managers and set(managers) != {dev_managers[0]}:
+            report.findings.append(
+                Finding(
+                    "lockfiles.manager",
+                    "warn",
+                    "Contributor manager and lockfiles differ",
+                    "devEngines.packageManager does not match all root lockfile families.",
+                    "Review the declared manager and intentional migrations before changing files.",
+                    "Run the agreed locked install and project tests after review.",
+                    ROLLBACK,
+                    "package.json",
+                )
+            )
+    if manager and dev_managers and manager not in dev_managers:
+        report.findings.append(
+            Finding(
+                "consistency.manager",
+                "warn" if dev_manager_declaration["on_fail"] == "warn" else "fail",
+                "Package manager declarations conflict",
+                "packageManager and devEngines.packageManager name different managers.",
+                "Review both explicit declarations with the project maintainers.",
+                "Rerun the declaration checks before installing dependencies.",
+                ROLLBACK,
+                "package.json",
+            )
+        )
+    if (
+        manager
+        and dev_manager_declaration is not None
+        and manager == dev_manager_declaration["tool"]
+        and dev_manager_declaration["version"] is not None
+    ):
+        compatible = pins_compatible(
+            manager, manager_requirement, dev_manager_declaration["version"]
+        )
+        status = (
+            "unknown"
+            if compatible is None
+            else "pass"
+            if compatible
+            else "warn"
+            if dev_manager_declaration["on_fail"] == "warn"
+            else "fail"
+        )
+        report.findings.append(
+            Finding(
+                "consistency.devengines.packageManager",
+                status,
+                "Package manager version declaration consistency",
+                "Compared packageManager with devEngines.packageManager independently "
+                "of the installed manager. "
+                + (
+                    "Unsupported syntax prevents a conclusion."
+                    if compatible is None
+                    else "The declared release families overlap."
+                    if compatible
+                    else "No supported stable release satisfies both declarations."
+                ),
+                "Review both manager declarations and their onFail policy with the maintainers.",
+                "Rerun declaration checks before selecting or installing a package manager.",
+                ROLLBACK,
+                "package.json",
+            )
+        )
     names = [name for name in PROBES if name in required]
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        report.tools = list(pool.map(probe_fn, names))
+    if probe_tools:
+
+        def execute(name):
+            if probe_fn is not None:
+                return probe_fn(name)
+            return probe(name, project_root=root, trust_project_tools=trust_project_tools)
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            report.tools = list(pool.map(execute, names))
+    else:
+        report.tools = [
+            inspect_tool(name, project_root=root, trust_project_tools=trust_project_tools)
+            for name in names
+        ]
     tools = {tool.name: tool for tool in report.tools}
     for tool in report.tools:
         status = {"installed": "pass", "missing": "fail", "unknown": "unknown"}[tool.status]
+        if status == "fail":
+            status = optional_severity.get(tool.name, "fail")
         report.findings.append(
             Finding(
                 "tool." + tool.name,
@@ -199,8 +254,8 @@ def scan(root: Path, *, min_free_gb: float = 2, probe_fn=probe) -> Report:
                 if tool.version
                 else (
                     "No executable was found on PATH."
-                    if status == "fail"
-                    else "The version probe failed, timed out, or returned an unknown version."
+                    if tool.status == "missing"
+                    else (tool.reason or "The version probe did not produce a trusted version.")
                 ),
                 "Install or select the required tool using its existing manager; rerun the check.",
                 f"{PROBES[tool.name][0]} --version",
@@ -208,15 +263,11 @@ def scan(root: Path, *, min_free_gb: float = 2, probe_fn=probe) -> Report:
             )
         )
 
-    def requirement_check(tool_name, constraint, source, *, pin=False):
+    def requirement_check(tool_name, constraint, source, *, pin=False, mismatch_status="fail"):
         identifier = "requirement." + source
         tool = tools.get(tool_name, Tool(tool_name, "missing"))
-        try:
-            if not isinstance(constraint, str):
-                raise ValueError("expected string")
-            # Validate even when the runtime is absent.
-            compare(tool_name, tool.version or "0.0.0", constraint, pin=pin)
-        except (ValueError, InvalidSpecifier, InvalidVersion):
+        result = compare(tool_name, tool.version or "0.0.0", constraint, pin=pin)
+        if result is None:
             report.findings.append(
                 Finding(
                     identifier,
@@ -230,10 +281,14 @@ def scan(root: Path, *, min_free_gb: float = 2, probe_fn=probe) -> Report:
             )
             return
         if not tool.version:
-            status = "unknown"
-            evidence = f"Cannot compare {source}: no observed {tool_name} version is available."
+            if tool.status == "missing":
+                status = mismatch_status
+                evidence = f"No {tool_name} executable was found to satisfy {source}."
+            else:
+                status = "unknown"
+                evidence = f"Cannot compare {source}: no observed {tool_name} version is available."
         else:
-            status = "pass" if compare(tool_name, tool.version, constraint, pin=pin) else "fail"
+            status = "pass" if result else mismatch_status
             evidence = f"Observed {tool.version}; {source} requires {constraint.strip()}."
         report.findings.append(
             Finding(
@@ -245,6 +300,7 @@ def scan(root: Path, *, min_free_gb: float = 2, probe_fn=probe) -> Report:
                 "Keep the project constraints unless a deliberate compatibility change is agreed.",
                 "Rerun devflight check, a locked dependency install, and the project tests.",
                 ROLLBACK,
+                source.split("#")[0],
             )
         )
 
@@ -264,6 +320,28 @@ def scan(root: Path, *, min_free_gb: float = 2, probe_fn=probe) -> Report:
         requirement_check("python", python_range, "pyproject.toml#project.requires-python")
     if python_pin is not None:
         requirement_check("python", python_pin.strip(), ".python-version", pin=True)
+    if python_pin is not None and python_range is not None:
+        consistent = pins_compatible("python", python_pin.strip(), python_range)
+        report.findings.append(
+            Finding(
+                "consistency.python",
+                "unknown" if consistent is None else ("pass" if consistent else "fail"),
+                "Python declaration consistency",
+                "Compared .python-version with pyproject.toml#project.requires-python "
+                "independently of any installed interpreter. "
+                + (
+                    "Unsupported syntax prevents a conclusion."
+                    if consistent is None
+                    else "The declared release families overlap."
+                    if consistent
+                    else "No supported stable release satisfies both declarations."
+                ),
+                "Review both declarations together; preserve supported versions and project tests.",
+                "Rerun devflight check before selecting an interpreter.",
+                ROLLBACK,
+                ".python-version",
+            )
+        )
     if has_python and python_range is None and python_pin is None:
         report.findings.append(
             Finding(
@@ -292,9 +370,122 @@ def scan(root: Path, *, min_free_gb: float = 2, probe_fn=probe) -> Report:
     for name, content in node_pins:
         if content is not None:
             requirement_check("node", content.strip(), name, pin=True)
+            if "node" in engines:
+                consistent = pins_compatible("node", content.strip(), engines["node"])
+                report.findings.append(
+                    Finding(
+                        "consistency.node." + name,
+                        "unknown" if consistent is None else ("pass" if consistent else "fail"),
+                        "Node declaration consistency",
+                        "Compared the numeric pin with package.json#engines.node "
+                        "independently of the installed runtime. "
+                        + (
+                            "Unsupported syntax prevents a conclusion."
+                            if consistent is None
+                            else "The declared release families overlap."
+                            if consistent
+                            else "No supported stable release satisfies both declarations."
+                        ),
+                        "Review the pin and engines.node together with the project maintainers.",
+                        "Rerun devflight check before selecting a runtime.",
+                        ROLLBACK,
+                        name,
+                    )
+                )
+    if all(content is not None for _, content in node_pins):
+        first, second = (content.strip() for _, content in node_pins)
+        valid = all(compare("node", "0.0.0", pin, pin=True) is not None for pin in (first, second))
+        overlap = pins_compatible("node", first, second) if valid else None
+        report.findings.append(
+            Finding(
+                "consistency.node-pins",
+                "unknown" if overlap is None else ("pass" if overlap else "fail"),
+                "Node version pin consistency",
+                "Compared .nvmrc and .node-version as numeric release families. "
+                + (
+                    "Unsupported syntax prevents a conclusion."
+                    if overlap is None
+                    else "The declared families overlap."
+                    if overlap
+                    else "The declared families conflict."
+                ),
+                "Agree on a consistent Node pin policy before installing or selecting a runtime.",
+                "Rerun devflight check and project tests after reviewing any change.",
+                ROLLBACK,
+                ".nvmrc",
+            )
+        )
     if manager_requirement is not None:
         requirement_check(manager, manager_requirement, "package.json#packageManager", pin=True)
-    if has_node and "node" not in engines and not any(v is not None for _, v in node_pins):
+    for declaration in dev_requirements:
+        if declaration["tool"] == "node" and declaration["version"] is not None:
+            for name, content in node_pins:
+                if content is None:
+                    continue
+                compatible = pins_compatible("node", content.strip(), declaration["version"])
+                status = (
+                    "unknown"
+                    if compatible is None
+                    else "pass"
+                    if compatible
+                    else "warn"
+                    if declaration["on_fail"] == "warn"
+                    else "fail"
+                )
+                suffix = {".nvmrc": "nvmrc", ".node-version": "node-version"}[name]
+                report.findings.append(
+                    Finding(
+                        "consistency.devengines.runtime." + suffix,
+                        status,
+                        "Node pin and contributor runtime consistency",
+                        "Compared the numeric Node pin with devEngines.runtime independently "
+                        "of the installed runtime. "
+                        + (
+                            "Unsupported syntax prevents a conclusion."
+                            if compatible is None
+                            else "The declared release families overlap."
+                            if compatible
+                            else "No supported stable release satisfies both declarations."
+                        ),
+                        "Review the pin, contributor runtime and onFail policy together.",
+                        "Rerun declaration checks before selecting a Node runtime.",
+                        ROLLBACK,
+                        name,
+                    )
+                )
+        if declaration["version"] is not None:
+            requirement_check(
+                declaration["tool"],
+                declaration["version"],
+                declaration["source"],
+                mismatch_status="warn" if declaration["on_fail"] == "warn" else "fail",
+            )
+        else:
+            observed = tools[declaration["tool"]]
+            status = {
+                "installed": "pass",
+                "missing": "warn" if declaration["on_fail"] == "warn" else "fail",
+                "unknown": "unknown",
+            }[observed.status]
+            report.findings.append(
+                Finding(
+                    "requirement." + declaration["source"],
+                    status,
+                    "devEngines tool requirement",
+                    "The declaration requires a recognized tool name without a version range. "
+                    "Availability is only verified when executable probes are enabled.",
+                    "Review the project's contributor tooling policy.",
+                    "Rerun the trusted tool checks.",
+                    ROLLBACK,
+                    "package.json",
+                )
+            )
+    if (
+        has_node
+        and "node" not in engines
+        and not any(v is not None for _, v in node_pins)
+        and not any(r["tool"] == "node" for r in dev_requirements)
+    ):
         report.findings.append(
             Finding(
                 "pin.node",

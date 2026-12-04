@@ -35,7 +35,7 @@ def test_matching_python_and_node_project(tmp_path, installed):
         json.dumps({"engines": {"node": ">=22 <23"}, "packageManager": "pnpm@9.15.0"})
     )
     (tmp_path / "pnpm-lock.yaml").write_text("lockfileVersion: '9.0'")
-    report = scan(tmp_path, min_free_gb=0, probe_fn=installed)
+    report = scan(tmp_path, min_free_gb=0, probe_tools=True, probe_fn=installed)
     assert report.exit_code() == 0
     assert {t.name for t in report.tools} == {"git", "python", "node", "pnpm"}
 
@@ -43,7 +43,7 @@ def test_matching_python_and_node_project(tmp_path, installed):
 def test_every_conflicting_pin_is_checked(tmp_path, installed):
     (tmp_path / "pyproject.toml").write_text('[project]\nrequires-python = ">=3.12"')
     (tmp_path / ".python-version").write_text("3.11")
-    report = scan(tmp_path, probe_fn=installed)
+    report = scan(tmp_path, probe_tools=True, probe_fn=installed)
     assert (
         next(f for f in report.findings if f.id == "requirement..python-version").status == "fail"
     )
@@ -57,7 +57,7 @@ def test_ambiguous_lockfiles_warn_without_deletion_advice(tmp_path, installed):
     nested = tmp_path / "nested"
     nested.mkdir()
     (nested / "yarn.lock").touch()
-    report = scan(tmp_path, probe_fn=installed)
+    report = scan(tmp_path, probe_tools=True, probe_fn=installed)
     finding = next(f for f in report.findings if f.id == "lockfiles.multiple")
     assert finding.status == "warn"
     assert "yarn" not in finding.evidence
@@ -71,7 +71,7 @@ def test_ambiguous_lockfiles_warn_without_deletion_advice(tmp_path, installed):
 )
 def test_invalid_or_unsupported_metadata_is_incomplete(tmp_path, installed, contents):
     (tmp_path / "package.json").write_text(contents)
-    report = scan(tmp_path, probe_fn=installed)
+    report = scan(tmp_path, probe_tools=True, probe_fn=installed)
     assert any(f.status == "unknown" for f in report.findings)
     assert report.exit_code() == 2
 
@@ -90,7 +90,7 @@ def test_secret_canaries_stay_out_of_ai_payload(tmp_path, installed, monkeypatch
     )
     (tmp_path / ".env").write_text("SECRET=" + secret)
     monkeypatch.setenv("NODE_OPTIONS", secret)
-    report = scan(tmp_path, probe_fn=installed)
+    report = scan(tmp_path, probe_tools=True, probe_fn=installed)
     report.findings[0].evidence += secret
     report.tools[0].executable = "/private/" + secret
     transmitted = json.dumps(ai_payload(report))
@@ -103,7 +103,7 @@ def test_secret_canaries_stay_out_of_ai_payload(tmp_path, installed, monkeypatch
 
 def test_failed_probe_is_not_a_pass(tmp_path, installed):
     (tmp_path / ".python-version").write_text("3.13")
-    report = scan(tmp_path, probe_fn=lambda n: Tool(n, "unknown"))
+    report = scan(tmp_path, probe_tools=True, probe_fn=lambda n: Tool(n, "unknown"))
     assert report.exit_code() == 2
     assert all(f.status != "pass" for f in report.findings if f.id.startswith("tool."))
 

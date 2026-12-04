@@ -1,52 +1,64 @@
 # Architecture
 
-Devflight is a project-scoped preflight for Python and Node developers. It produces
-evidence and a plan; the developer's existing tools perform any later upgrades.
+Devflight provides two related workflows: static local-development posture inspection and
+Python/Node compatibility checks with explicit execution trust.
 
 ```mermaid
 flowchart LR
-  A[Named root manifests] --> C[Deterministic checks]
-  B[Bounded tool version probes] --> C
-  C --> D[Versioned report]
-  D --> E[Terminal / JSON / Markdown]
+  A[Bounded named project files] --> B[Static audit and declaration checks]
+  P[Static executable provenance] --> B
+  P -->|Explicit probe-tools and applicable project trust| C[Bounded version probes]
+  B --> D[Deterministic report]
+  C --> D
+  D --> E[Terminal / JSON / Markdown / SARIF]
   D --> F[Minimal AI payload preview]
-  F -->|Explicit send-report flag| G[Developer's AWS account / Ergo]
-  G --> H[Validate advisory JSON and finding IDs]
+  F -->|Explicit send-report| G[Developer's own AWS / Ergo]
+  G --> H[Validate advisory JSON]
   H --> E
 ```
 
 ## Boundaries
 
-- `probes.py`: fixed argument lists, no shell, output limit, timeout and POSIX process-group
-  termination. On Windows the direct child is terminated; detached grandchildren are not
-  guaranteed to be terminated. The installed tool executables are outside the trust boundary.
-- `scanner.py`: named root files only, 256 KiB per manifest, UTF-8 decoding, regular-file and
-  symlink checks. Git configuration, `.env`, credential files, source code and package
-  dependency lists are never used in output or model context. Parsing a named JSON/TOML
-  manifest necessarily reads that entire bounded file into local memory.
-- `models.py`: deterministic statuses `pass`, `warn`, `fail`, `unknown`; unknown checks
-  cannot produce a successful CI exit. Findings remain authoritative if AI is unavailable.
-- `advisor.py`: explicit AWS CLI invocation and a pinned AWS runtime endpoint. Raw evidence,
-  declared constraints and executable paths are omitted. Only model IDs for Ergo are accepted.
-  Responses must reference known non-pass findings and conform to a bounded structure.
-- `render.py`: control characters and formatting syntax are neutralized for human reports.
-  JSON retains escaped data for programmatic use. Treat it as untrusted data downstream.
+- `files.py` reads named regular files under the selected root with 256 KiB limits.
+  POSIX uses retained directory descriptors and no-follow opens for each component.
+  Windows checks the opened native handle's final canonical path before reading. Missing
+  files remain absent; malformed, duplicate-key, oversized or unverifiable files are incomplete.
+- `audit.py` has no subprocess/network path. It reads configured intent in supported project
+  agent files, root lifecycle/build declarations and bounded root dotenv metadata. It does
+  not establish effective user/managed policy, OS protection, Git tracking or absence of secrets/CVEs.
+- `scanner.py` checks one root. Numeric pin families are compared to version ranges without
+  selecting a fictional patch-zero runtime. Unsupported syntax remains unknown. Stale lockfiles
+  are review signals, not prerequisites for every package manager they reference.
+- `probes.py` separates static executable resolution from opt-in execution. It refuses unsafe
+  selected paths without falling through to a different runtime. Project-contained executables
+  need extra explicit trust. Windows batch wrappers are refused. Streams/time are bounded;
+  POSIX process groups are terminated; detached Windows descendants cannot be guaranteed.
+- Child environments for version probes contain only OS/runtime essentials plus offline flags.
+  HOME/global configuration remains accessible to trusted tools. This is not a process sandbox.
+- `advisor.py` uses a trusted external AWS CLI from a temporary working directory, with bounded
+  output/time, no automatic inference retry, explicit model/endpoint selection and credential
+  configuration provenance checks. Its intentionally credential-aware child environment omits
+  unrelated API/loader values. Trusted user-level credential providers may themselves execute code.
+- AI payloads omit raw evidence, constraints, paths, project/dependency names, environment values
+  and credentials. Advice cannot alter deterministic severity or execute any step.
+- Human rendering neutralizes control characters and formatting syntax. JSON/SARIF are structured
+  untrusted data; downstream integrations must handle them accordingly.
 
-## Plan semantics
+## Report and plan semantics
 
-Each deterministic finding includes evidence, a recommended manual action, validation,
-and rollback guidance. A plan cannot be applied by Devflight. No generic `apply`, `sudo`,
-installer, shell execution, cleanup, service-control or credential-sharing feature exists.
-Where rollback is not established, the report says so. A runtime matching a declared
-range is compatibility evidence, not a security or currency guarantee.
+JSON schema version `1.1` has pass/warn/fail/unknown/info findings, relative file references,
+executable provenance reasons and a probe policy. Unknown means incomplete evidence and exit `2`
+when there are no failures. Info does not affect the exit code. Failures take precedence; strict
+mode promotes warnings to exit `1`. A static `audit` success covers only its enumerated surfaces.
 
-Ergo's advice contains a summary and plans with finding references, preconditions,
-manual steps, validation, rollback and a risk label. The wrapper records model, region,
-input SHA-256 and actual token usage. Advice is distinct from deterministic evidence.
+Plans contain recommendations, validation and rollback considerations for human review.
+No apply, installer, cleanup, service-control, model-generated shell execution or secret-sharing
+feature exists. A matched range is compatibility evidence, not proof of current or secure software.
+SARIF omits executable paths/source snippets and preserves incomplete status in its properties.
 
-## Scope decisions for v0.1
+## Remaining scope limits
 
-The scanner resolves runtimes on PATH. It does not activate a shell, trust repository
-hooks, recursively inspect monorepos, inspect every virtual environment, fetch latest
-runtime releases, scan dependencies for CVEs, or execute repairs. Broader runtime and
-version-manager support requires fixtures and explicit evidence semantics first.
+One selected root, PATH runtime selection and an explicit supported grammar. No recursive
+monorepo discovery, arbitrary virtual-environment/IDE detection, CVE feed, latest-release lookup,
+full secret scan, installed dependency execution or effective provider/OS policy evaluation.
+Repository skills are guidance; use provider permissions and outer isolation for enforcement.

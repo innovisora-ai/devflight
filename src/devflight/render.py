@@ -5,6 +5,7 @@ import json
 import unicodedata
 
 from devflight.models import Report
+from devflight.sarif import render_sarif
 
 
 def clean(value: str) -> str:
@@ -24,6 +25,8 @@ def inert_markdown(value: str) -> str:
 
 
 def render(report: Report, *, format="text", plan=False, advice=None, ai_error=None) -> str:
+    if format == "sarif":
+        return render_sarif(report)
     if format == "json":
         data = report.to_dict()
         if advice:
@@ -39,9 +42,10 @@ def render(report: Report, *, format="text", plan=False, advice=None, ai_error=N
     lines.append(
         f"{esc(report.platform)} / {esc(report.architecture)} | scope: {esc(report.scope)}"
     )
+    lines.append(f"Probe policy: {esc(report.probe_policy)}")
     counts = {
         status: sum(f.status == status for f in report.findings)
-        for status in ("pass", "fail", "warn", "unknown")
+        for status in ("pass", "fail", "warn", "unknown", "info")
     }
     lines.append(" | ".join(f"{count} {status}" for status, count in counts.items()))
     lines.append("")
@@ -50,7 +54,7 @@ def render(report: Report, *, format="text", plan=False, advice=None, ai_error=N
         lines.append(f"{prefix}[{finding.status.upper()}] {esc(finding.title)}")
         lines.append(f"  Evidence: {esc(finding.evidence)}")
         lines.append(f"  ID: {esc(finding.id)}")
-        if plan and finding.status != "pass":
+        if plan and finding.status not in {"pass", "info"}:
             for label, text in [
                 ("Review", finding.recommendation),
                 ("Validate", finding.validation),
@@ -89,7 +93,7 @@ def render(report: Report, *, format="text", plan=False, advice=None, ai_error=N
         lines += ["", "AI advice unavailable: " + esc(ai_error)]
     lines += [
         "",
-        "Checks do not establish that software is current, vulnerability-free, or "
-        "safe to upgrade. No upgrades or cleanup were performed.",
+        "This is a scoped assessment, not proof that a system is secure or current. "
+        "No upgrades or cleanup were performed.",
     ]
     return "\n".join(lines)

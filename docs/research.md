@@ -3,6 +3,9 @@
 Research checked on December 4, 2026. This is a scoped product hypothesis, not evidence
 of product-market fit or user testing.
 
+The [v0.2 deep audit](audit-2026-12-04.md) records the later implementation review,
+reproduced defects, static-security additions, and current trust boundaries.
+
 | Primary source | Finding | Decision |
 | --- | --- | --- |
 | [Topgrade](https://github.com/topgrade-rs/topgrade) | Detects installed tools and invokes upgrade workflows | Complement existing upgrade tools with project compatibility evidence and a reviewable plan |
