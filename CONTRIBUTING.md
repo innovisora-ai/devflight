@@ -8,6 +8,7 @@ cd devflight
 uv sync --locked --python 3.14
 uv run pytest
 uv run ruff check .
+uv run devflight audit --path .
 uv run devflight demo --offline
 ```
 

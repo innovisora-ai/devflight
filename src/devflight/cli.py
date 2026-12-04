@@ -8,6 +8,7 @@ from pathlib import Path
 
 from devflight import __version__
 from devflight.advisor import MODEL, AdvisorError, advise, ai_payload
+from devflight.audit import audit
 from devflight.demo import demo_report
 from devflight.render import render
 from devflight.scanner import scan
@@ -19,15 +20,32 @@ def parser():
     )
     root.add_argument("--version", action="version", version=__version__)
     commands = root.add_subparsers(dest="command", required=True)
-    for command in ("check", "plan", "demo"):
+    for command in ("check", "plan", "demo", "audit"):
         sub = commands.add_parser(command)
-        sub.add_argument("--format", choices=("text", "json", "markdown"), default="text")
+        formats = (
+            ("text", "json", "markdown", "sarif")
+            if command in {"check", "audit"}
+            else ("text", "json", "markdown")
+        )
+        sub.add_argument("--format", choices=formats, default="text")
         if command == "demo":
             sub.add_argument("--offline", action="store_true", help="Demo is always offline.")
             continue
         sub.add_argument("--path", type=Path, default=Path.cwd())
         sub.add_argument("--fail-on", choices=("fail", "warn"), default="fail")
+        if command == "audit":
+            continue
         sub.add_argument("--min-free-gb", type=float, default=2)
+        modes = sub.add_mutually_exclusive_group()
+        modes.add_argument(
+            "--probe-tools", action="store_true", help="Execute trusted tool versions."
+        )
+        modes.add_argument("--no-probes", action="store_true", help="Static mode (the default).")
+        sub.add_argument(
+            "--trust-project-tools",
+            action="store_true",
+            help="Also trust version binaries inside the inspected root.",
+        )
         if command == "plan":
             sub.add_argument("--ai", action="store_true", help="Add optional Bedrock Ergo advice.")
             sub.add_argument(
@@ -49,6 +67,16 @@ def main(argv=None) -> int:
     if args.command == "demo":
         print(render(demo_report(), format=args.format, plan=True))
         return 0
+    if args.command == "audit":
+        try:
+            report = audit(args.path)
+        except (OSError, ValueError):
+            print("devflight: Could not audit the selected project root.", file=sys.stderr)
+            return 2
+        print(render(report, format=args.format, plan=True))
+        return report.exit_code(args.fail_on)
+    if args.trust_project_tools and not args.probe_tools:
+        arguments.error("--trust-project-tools requires --probe-tools")
     if not math.isfinite(args.min_free_gb) or args.min_free_gb < 0:
         arguments.error("--min-free-gb must be a finite nonnegative number")
     if args.command == "plan":
@@ -60,9 +88,14 @@ def main(argv=None) -> int:
         if args.send_report and not args.ai:
             arguments.error("--send-report requires --ai")
     try:
-        report = scan(args.path, min_free_gb=args.min_free_gb)
-    except (OSError, ValueError) as exc:
-        print(f"devflight: {exc}", file=sys.stderr)
+        report = scan(
+            args.path,
+            min_free_gb=args.min_free_gb,
+            probe_tools=args.probe_tools,
+            trust_project_tools=args.trust_project_tools,
+        )
+    except (OSError, ValueError):
+        print("devflight: Could not inspect the selected project root.", file=sys.stderr)
         return 2
     if args.command == "plan" and args.preview_ai:
         print(json.dumps(ai_payload(report), indent=2, ensure_ascii=True))
@@ -77,6 +110,7 @@ def main(argv=None) -> int:
                 model=args.model,
                 profile=args.profile,
                 max_tokens=args.max_tokens,
+                project_root=args.path,
             )
         except AdvisorError as exc:
             error = str(exc)

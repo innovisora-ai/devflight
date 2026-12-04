@@ -12,6 +12,11 @@ from devflight.models import Finding, Report
 from devflight.render import render
 
 
+@pytest.fixture(autouse=True)
+def external_aws(monkeypatch, tmp_path):
+    monkeypatch.setattr("devflight.advisor.shutil.which", lambda _: str(tmp_path / "aws"))
+
+
 def valid_advice():
     return {
         "summary": "Review the declared Python runtime.",
@@ -48,7 +53,6 @@ def test_invalid_advice_is_rejected(field, value):
 
 
 def test_bedrock_request_is_minimal_pinned_and_temporary(monkeypatch):
-    monkeypatch.setattr("devflight.advisor.shutil.which", lambda _: "/trusted/aws")
     paths = []
 
     def invoke(argv, **kwargs):
@@ -84,7 +88,6 @@ def test_bedrock_request_is_minimal_pinned_and_temporary(monkeypatch):
 
 
 def test_truncated_answer_is_not_used_or_retried(monkeypatch):
-    monkeypatch.setattr("devflight.advisor.shutil.which", lambda _: "/trusted/aws")
     calls = []
 
     def invoke(*args, **kwargs):
@@ -97,7 +100,6 @@ def test_truncated_answer_is_not_used_or_retried(monkeypatch):
 
 
 def test_cloud_error_does_not_leak_raw_diagnostics(monkeypatch):
-    monkeypatch.setattr("devflight.advisor.shutil.which", lambda _: "/trusted/aws")
     result = SimpleNamespace(
         returncode=1, stdout="", stderr="(AccessDeniedException) private-canary"
     )
@@ -108,7 +110,6 @@ def test_cloud_error_does_not_leak_raw_diagnostics(monkeypatch):
 
 
 def test_cloud_timeout_is_reported(monkeypatch):
-    monkeypatch.setattr("devflight.advisor.shutil.which", lambda _: "/trusted/aws")
 
     def fail(*a, **k):
         raise subprocess.TimeoutExpired("aws", 180)

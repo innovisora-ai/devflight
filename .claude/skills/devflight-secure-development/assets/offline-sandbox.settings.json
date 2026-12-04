@@ -1,0 +1,55 @@
+{
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "allowUnsandboxedCommands": false,
+    "autoAllowBashIfSandboxed": false,
+    "enableWeakerNestedSandbox": false,
+    "enableWeakerNetworkIsolation": false,
+    "excludedCommands": [],
+    "filesystem": {
+      "disabled": false,
+      "denyRead": [
+        "~/.aws",
+        "~/.ssh",
+        "~/.config/gh",
+        "~/.codex/auth.json",
+        "~/**/.env",
+        "~/**/.env.*",
+        "./.env",
+        "./.env.*",
+        "./**/.env",
+        "./**/.env.*"
+      ]
+    },
+    "credentials": {
+      "envVars": [
+        {"name": "AWS_ACCESS_KEY_ID", "mode": "deny"},
+        {"name": "AWS_SECRET_ACCESS_KEY", "mode": "deny"},
+        {"name": "AWS_SESSION_TOKEN", "mode": "deny"},
+        {"name": "GITHUB_TOKEN", "mode": "deny"},
+        {"name": "GH_TOKEN", "mode": "deny"},
+        {"name": "NPM_TOKEN", "mode": "deny"},
+        {"name": "OPENAI_API_KEY", "mode": "deny"},
+        {"name": "ANTHROPIC_API_KEY", "mode": "deny"}
+      ]
+    },
+    "network": {
+      "allowedDomains": [],
+      "deniedDomains": ["*"],
+      "strictAllowlist": true,
+      "allowAllUnixSockets": false,
+      "allowLocalBinding": false
+    }
+  },
+  "permissions": {
+    "deny": [
+      "Read(//**/.env)",
+      "Read(//**/.env.*)",
+      "Read(~/.aws/**)",
+      "Read(~/.ssh/**)",
+      "Read(~/.config/gh/**)",
+      "Read(~/.codex/auth.json)"
+    ]
+  }
+}

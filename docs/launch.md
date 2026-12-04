@@ -5,22 +5,28 @@ welcome. No messages or promotional posts have been sent automatically.
 
 ## Repository description
 
-Local Python/Node environment checks and reviewable upgrade plans. Offline first, with
-optional Amazon Ergo advice through your own AWS account.
+Static local agent-configuration checks, Python/Node setup diagnostics, and reviewable
+plans. Includes native Claude Code and Codex secure-development skills.
 
 ## Suggested announcement
 
-We built Devflight to make developer setup problems easier to diagnose: missing runtimes,
-Python/Node version mismatches, ambiguous root lockfiles, and common shell overrides.
+Devflight 0.2 inspects project agent settings and Python/Node setup without executing
+the checkout. It flags sandbox intent, hooks/MCP integrations needing review, contradictory
+version pins, contributor tooling requirements and ambiguous root lockfiles.
 
 Try the fictional offline demo:
 
 ```sh
-uvx --from git+https://github.com/innovisora-ai/devflight@v0.1.0 devflight demo --offline
+uvx --from git+https://github.com/innovisora-ai/devflight@v0.2.0 devflight demo --offline
 ```
 
-Checks are deterministic. Plans include validation and rollback considerations. Optional
-Ergo advice uses your own AWS account and receives a minimal previewable payload.
+Checks are deterministic, with explicit unknown results and SARIF export. Version probes
+require opt-in and trust in the selected executables. Plans include validation and rollback
+considerations. Optional Ergo advice uses your own AWS account and a previewable payload.
+
+The repository includes native Claude Code/Codex skills and opt-in sandbox examples.
+These guide secure work; they do not guarantee a machine cannot be compromised. The
+[engineering audit](audit-2026-12-04.md) documents reproduced defects and remaining limits.
 
 This is an alpha. We'd especially appreciate reproducible false positives and feedback
 from Windows, macOS, Linux, and version-manager users.

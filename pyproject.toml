@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "innovisora-devflight"
-version = "0.1.0"
-description = "Check local developer setup drift and build reviewable upgrade plans."
+version = "0.2.0"
+description = "Static agent-security checks, developer setup diagnostics, and reviewable plans."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"

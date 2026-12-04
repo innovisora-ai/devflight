@@ -5,12 +5,14 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 
 from devflight.models import Report
-from devflight.probes import PROBES
+from devflight.probes import PROBES, probe_environment
 
 MODEL = "us.amazon.ergo-1.0"
 FIELDS = {
@@ -45,21 +47,221 @@ class AdvisorError(ValueError):
     pass
 
 
+def parse_response_json(text):
+    try:
+        return json.loads(text)
+    except (ValueError, RecursionError) as exc:
+        raise AdvisorError("Ergo returned invalid or excessively complex JSON.") from exc
+
+
+def bounded_run(args, *, env, cwd, timeout=180, **kwargs):
+    """AWS subprocess capture with bounded streams and no inherited standard input."""
+    process = subprocess.Popen(
+        args,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        stdin=subprocess.DEVNULL,
+        env=env,
+        cwd=cwd,
+        start_new_session=os.name != "nt",
+    )
+    streams = {"stdout": bytearray(), "stderr": bytearray()}
+    failed = threading.Event()
+
+    def stop():
+        try:
+            if os.name == "nt":
+                process.kill()
+            else:
+                os.killpg(process.pid, signal.SIGKILL)
+        except OSError:
+            pass
+
+    def read(name, stream, limit):
+        try:
+            while chunk := stream.read(4096):
+                remaining = limit - len(streams[name])
+                streams[name].extend(chunk[:remaining])
+                if len(chunk) > remaining:
+                    failed.set()
+                    stop()
+                    break
+        except OSError:
+            failed.set()
+
+    readers = [
+        threading.Thread(target=read, args=(name, stream, limit), daemon=True)
+        for name, stream, limit in [
+            ("stdout", process.stdout, 1048576),
+            ("stderr", process.stderr, 65536),
+        ]
+    ]
+    for reader in readers:
+        reader.start()
+    try:
+        process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        stop()
+        process.wait(timeout=2)
+        raise
+    finally:
+        for reader in readers:
+            reader.join(timeout=1)
+        if any(reader.is_alive() for reader in readers):
+            stop()
+            failed.set()
+        for stream, reader in zip((process.stdout, process.stderr), readers, strict=True):
+            if stream and not reader.is_alive():
+                stream.close()
+    if failed.is_set():
+        raise AdvisorError("AWS output exceeded its limit or could not be read safely.")
+    return subprocess.CompletedProcess(
+        args,
+        process.returncode,
+        streams["stdout"].decode("utf-8", errors="replace"),
+        streams["stderr"].decode("utf-8", errors="replace"),
+    )
+
+
+def aws_environment(root: Path) -> dict:
+    env = probe_environment(project_root=root)
+    for name in ("HOME", "USERPROFILE"):
+        if name in env:
+            try:
+                home = Path(env[name]).resolve()
+                if home == root or home.is_relative_to(root):
+                    raise AdvisorError(
+                        "AWS home configuration is inside the inspected project. "
+                        "Use a trusted external user environment."
+                    )
+            except (OSError, RuntimeError) as exc:
+                raise AdvisorError("AWS user environment could not be verified.") from exc
+    allowed = {
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_SESSION_TOKEN",
+        "AWS_SECURITY_TOKEN",
+        "AWS_PROFILE",
+        "AWS_DEFAULT_PROFILE",
+        "AWS_CONFIG_FILE",
+        "AWS_SHARED_CREDENTIALS_FILE",
+        "AWS_WEB_IDENTITY_TOKEN_FILE",
+        "AWS_ROLE_ARN",
+        "AWS_ROLE_SESSION_NAME",
+        "AWS_CA_BUNDLE",
+        "AWS_EC2_METADATA_DISABLED",
+        "AWS_EC2_METADATA_V1_DISABLED",
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "NO_PROXY",
+    }
+    files = {
+        "AWS_CONFIG_FILE",
+        "AWS_SHARED_CREDENTIALS_FILE",
+        "AWS_WEB_IDENTITY_TOKEN_FILE",
+        "AWS_CA_BUNDLE",
+    }
+    for name in allowed:
+        value = os.environ.get(name)
+        if not value:
+            continue
+        if name in files:
+            path = Path(value).expanduser()
+            try:
+                resolved = path.resolve()
+                if not path.is_absolute() or resolved == root or resolved.is_relative_to(root):
+                    raise AdvisorError(
+                        "AWS credential or certificate configuration points into "
+                        "the project or uses a relative path. Use trusted external config."
+                    )
+            except (OSError, RuntimeError) as exc:
+                raise AdvisorError("AWS configuration provenance could not be verified.") from exc
+        env[name] = value
+    env.update({"AWS_PAGER": "", "AWS_CLI_AUTO_PROMPT": "off", "AWS_MAX_ATTEMPTS": "1"})
+    return env
+
+
+def known_id(identifier) -> bool:
+    sources = {
+        "pyproject.toml#project.requires-python",
+        ".python-version",
+        ".nvmrc",
+        ".node-version",
+        "package.json#engines.node",
+        "package.json#engines.npm",
+        "package.json#packageManager",
+        "package.json#devEngines.runtime",
+        "package.json#devEngines.packageManager",
+    }
+    fixed = {
+        "disk.free",
+        "pin.python",
+        "pin.node",
+        "project.unsupported",
+        "consistency.python",
+        "consistency.node..nvmrc",
+        "consistency.node..node-version",
+        "lockfiles.manager",
+        "lockfiles.multiple",
+        "lockfiles.missing",
+        "requirements.packageManager",
+        "parse.project",
+        "parse.engines",
+        "environment.PYTHONPATH",
+        "environment.NODE_OPTIONS",
+        "environment.venv",
+        "consistency.manager",
+        "consistency.node-pins",
+        "consistency.devengines.packageManager",
+        "consistency.devengines.runtime.nvmrc",
+        "consistency.devengines.runtime.node-version",
+    }
+    fixed.update("tool." + name for name in PROBES)
+    fixed.update("requirement." + name for name in sources)
+    fixed.update(
+        prefix + name
+        for prefix in ("manifest.", "parse.")
+        for name in ("package.json", "pyproject.toml", ".python-version", ".nvmrc", ".node-version")
+    )
+    # devEngines findings are generated from a finite known field vocabulary.
+    fixed.update(
+        "devengines." + name
+        for name in (
+            "structure",
+            "fields",
+            "runtime",
+            "packageManager",
+            "os",
+            "cpu",
+            "libc",
+            "runtime.ignored",
+            "packageManager.ignored",
+        )
+    )
+    return isinstance(identifier, str) and identifier in fixed
+
+
 def ai_payload(report: Report) -> dict:
     """Do not transmit paths, raw evidence, constraints, env values, or project metadata."""
     return {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "platform": report.platform
         if report.platform in {"Linux", "Darwin", "Windows"}
         else "other",
         "architecture": report.architecture
         if report.architecture in {"x86_64", "arm64", "AMD64", "aarch64"}
         else "other",
-        "findings": [{"id": f.id, "status": f.status} for f in report.findings],
+        "findings": [
+            {"id": f.id, "status": f.status}
+            for f in report.findings
+            if known_id(f.id) and f.status in {"pass", "warn", "fail", "unknown", "info"}
+        ],
         "tools": [
             {
                 "name": t.name,
-                "status": t.status,
+                "status": t.status
+                if t.status in {"installed", "missing", "unknown"}
+                else "unknown",
                 "version": t.version
                 if t.version and re.fullmatch(r"\d+(?:\.\d+){1,2}", t.version)
                 else None,
@@ -125,8 +327,10 @@ def advise(
     model=MODEL,
     profile=None,
     max_tokens=12000,
-    invoke=subprocess.run,
+    invoke=None,
+    project_root: Path | None = None,
 ) -> dict:
+    root = (project_root or Path.cwd()).resolve()
     if model not in {MODEL, "global.amazon.ergo-1.0"}:
         raise AdvisorError("Choose us.amazon.ergo-1.0 or global.amazon.ergo-1.0.")
     if not re.fullmatch(r"[a-z]{2}-[a-z]+-\d", region):
@@ -140,6 +344,25 @@ def advise(
     executable = shutil.which("aws")
     if not executable:
         raise AdvisorError("AWS CLI v2 is required. Install it, then run aws login.")
+    path = Path(executable)
+    try:
+        resolved = path.resolve()
+        if (
+            not path.is_absolute()
+            or path.absolute().is_relative_to(root)
+            or resolved.is_relative_to(root)
+        ):
+            raise AdvisorError(
+                "Project-controlled or relative AWS executables are refused. "
+                "Select a trusted external AWS CLI installation."
+            )
+        if os.name == "nt" and path.suffix.lower() in {".cmd", ".bat"}:
+            raise AdvisorError(
+                "Use a native AWS CLI executable; Windows batch wrappers are refused."
+            )
+    except (OSError, RuntimeError) as exc:
+        raise AdvisorError("AWS executable provenance could not be verified.") from exc
+    env = aws_environment(root)
     payload = ai_payload(report)
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     request = {
@@ -149,7 +372,9 @@ def advise(
         "inferenceConfig": {"maxTokens": max_tokens},
         "outputConfig": {"effort": "low"},
     }
-    with tempfile.TemporaryDirectory(prefix="devflight-bedrock-") as directory:
+    with tempfile.TemporaryDirectory(
+        prefix="devflight-bedrock-", ignore_cleanup_errors=True
+    ) as directory:
         path = Path(directory) / "request.json"
         path.write_text(json.dumps(request), encoding="utf-8")
         args = [
@@ -170,12 +395,13 @@ def advise(
         if profile:
             args += ["--profile", profile]
         try:
-            result = invoke(
+            result = (invoke or bounded_run)(
                 args,
                 capture_output=True,
                 text=True,
                 timeout=180,
-                env={**os.environ, "AWS_PAGER": "", "AWS_CLI_AUTO_PROMPT": "off"},
+                env=env,
+                cwd=directory,
             )
         except subprocess.TimeoutExpired as exc:
             raise AdvisorError(
@@ -191,18 +417,28 @@ def advise(
             "region, and invocation permissions. Raw diagnostics are omitted."
         )
     try:
-        response = json.loads(result.stdout)
+        response = parse_response_json(result.stdout)
+        if not isinstance(response, dict):
+            raise AdvisorError("Ergo returned an invalid service response.")
         if response.get("stopReason") != "end_turn":
             raise AdvisorError(
                 "Ergo stopped before completing the advice. No automatic retry was made."
             )
-        text = "\n".join(
-            block["text"] for block in response["output"]["message"]["content"] if "text" in block
-        ).strip()
+        output = response.get("output")
+        message = output.get("message") if isinstance(output, dict) else None
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, list) or any(not isinstance(block, dict) for block in content):
+            raise AdvisorError("Ergo returned invalid content blocks.")
+        texts = [block["text"] for block in content if "text" in block]
+        if any(not isinstance(value, str) for value in texts):
+            raise AdvisorError("Ergo returned invalid text content.")
+        text = "\n".join(texts).strip()
         if text.startswith("```json") and text.endswith("```"):
             text = text[7:-3].strip()
-        parsed = json.loads(text)
-        valid = validate_advice(parsed, {f.id for f in report.findings if f.status != "pass"})
+        parsed = parse_response_json(text)
+        valid = validate_advice(
+            parsed, {f["id"] for f in payload["findings"] if f["status"] not in {"pass", "info"}}
+        )
     except (KeyError, TypeError, json.JSONDecodeError) as exc:
         raise AdvisorError("Ergo did not return a valid advisory JSON plan.") from exc
     return {
@@ -211,6 +447,21 @@ def advise(
         "model": model,
         "region": region,
         "input_sha256": hashlib.sha256(encoded.encode()).hexdigest(),
-        "usage": response.get("usage", {}),
+        "usage": {
+            key: value
+            for key, value in response.get("usage", {}).items()
+            if key
+            in {
+                "inputTokens",
+                "outputTokens",
+                "totalTokens",
+                "cacheReadInputTokens",
+                "cacheWriteInputTokens",
+            }
+            and type(value) is int
+            and value >= 0
+        }
+        if isinstance(response.get("usage"), dict)
+        else {},
         **valid,
     }
