@@ -14,6 +14,9 @@ FILES = (
     (".claude/settings.json", "claude"),
     (".claude/settings.local.json", "claude"),
     (".mcp.json", "mcp"),
+    (".cursor/mcp.json", "mcp"),
+    (".vscode/mcp.json", "vscode-mcp"),
+    (".gemini/settings.json", "mcp"),
     ("package.json", "npm"),
     ("pyproject.toml", "python"),
 )
@@ -248,6 +251,10 @@ def audit(root: Path) -> Report:
                 )
         elif kind == "mcp":
             mcp(data.get("mcpServers", MISSING), file)
+        elif kind == "vscode-mcp":
+            # VS Code workspace files historically use "servers"; newer docs use "mcpServers".
+            servers = data.get("mcpServers", MISSING)
+            mcp(data.get("servers", MISSING) if servers is MISSING else servers, file)
         elif kind == "npm":
             scripts = table(data.get("scripts", MISSING), "scripts", file)
             hooks = [

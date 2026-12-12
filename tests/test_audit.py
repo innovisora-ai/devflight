@@ -49,6 +49,29 @@ def test_mcp_and_hooks_are_reported_without_commands_or_credentials(tmp_path):
     assert secret not in json.dumps(report.to_dict())
 
 
+@pytest.mark.parametrize(
+    ("name", "key"),
+    [
+        (".cursor/mcp.json", "mcpServers"),
+        (".vscode/mcp.json", "servers"),
+        (".vscode/mcp.json", "mcpServers"),
+        (".gemini/settings.json", "mcpServers"),
+    ],
+)
+def test_other_agent_clients_mcp_configs_are_reviewed_without_values(tmp_path, name, key):
+    secret = "SYNTHETIC_PRIVATE_CANARY"
+    write(
+        tmp_path,
+        name,
+        json.dumps({key: {secret: {"command": secret, "env": {"TOKEN": secret}}}}),
+    )
+    report = audit(tmp_path)
+    mcp = [f for f in report.findings if f.id.startswith("security.mcp.") and f.file == name]
+    assert len(mcp) == 1 and mcp[0].status == "warn"
+    assert "1 specify local commands" in mcp[0].evidence
+    assert secret not in json.dumps(report.to_dict())
+
+
 def test_install_and_build_hooks_are_static_review_signals(tmp_path):
     write(tmp_path, "package.json", '{"scripts":{"postinstall":"private-command"}}')
     write(tmp_path, "pyproject.toml", '[build-system]\nbackend-path=["private-path"]')

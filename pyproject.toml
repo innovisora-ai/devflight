@@ -5,18 +5,28 @@ build-backend = "hatchling.build"
 [project]
 name = "devflight"
 version = "0.3.0"
-description = "Static agent-security checks, developer setup diagnostics, and reviewable plans."
+description = "Read-only preflight for AI coding agents: audit Claude Code, Codex, Cursor and MCP config, check Python/Node setup, export SARIF."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 authors = [{name = "Innovisora AI"}]
-keywords = ["developer-tools", "diagnostics", "environment", "bedrock", "cli"]
+keywords = [
+  "ai-agents", "claude-code", "codex", "cursor", "mcp", "security", "sarif",
+  "developer-tools", "diagnostics", "cli",
+]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Environment :: Console",
   "Operating System :: OS Independent",
+  "Intended Audience :: Developers",
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Security",
   "Topic :: Software Development",
+  "Topic :: Software Development :: Quality Assurance",
 ]
 dependencies = ["packaging>=24.2", "semantic-version>=2.10,<3"]
 
@@ -27,6 +37,7 @@ devflight = "devflight.cli:main"
 Homepage = "https://github.com/innovisora-ai/devflight"
 Issues = "https://github.com/innovisora-ai/devflight/issues"
 Source = "https://github.com/innovisora-ai/devflight"
+Changelog = "https://github.com/innovisora-ai/devflight/blob/main/CHANGELOG.md"
 
 [dependency-groups]
 dev = ["pytest>=8.3", "ruff>=0.11", "build>=1.2"]
