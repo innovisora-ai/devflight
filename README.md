@@ -2,46 +2,74 @@
 
 # Devflight
 
-**Security review gates and agent workflows for developers using AI.**
+**Know what an AI coding agent can do in a repo before you let it in.**
 
 [![CI](https://github.com/innovisora-ai/devflight/actions/workflows/ci.yml/badge.svg)](https://github.com/innovisora-ai/devflight/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 
-Language-agnostic change review, static agent checks, and Python/Node setup diagnostics.
-Includes native Codex and Claude Code secure-development skills.
+A read-only preflight for developers who build with Claude Code, Codex, Cursor, VS Code
+and Gemini CLI. Static agent-config audit, Python/Node setup checks, SARIF for CI, and
+secure-development skills for your agent.
 
 </div>
 
-## New: bind security review to the actual change
+## Why
 
-**Devflight 0.3** adds a language-agnostic gate. It routes changed files to
-general, authorization, input, data, infrastructure and dependency reviews, then binds
-the evidence to exact file bytes and the reviewed base policy. Another edit makes the
-old review stale. Deleted authorization files still require review. The gate never
-executes commands written in the review.
+You clone a repo, or an agent writes one for you, and open it in your AI coding tool.
+Files you may never read decide what happens next:
 
-For a Go, Rust, Java, Python, JavaScript, C#, Ruby, PHP, C/C++ or other project, use
-the same workflow: define trust boundaries, implement an abuse-case test, retain its
-CI evidence, and obtain real human review. The [security playbook](docs/security-playbook.md)
-helps choose the test. No additional Python package dependency was added for the gate.
+- `.claude/settings.json` can pre-approve `Bash(*)` or ask for bypass mode.
+- `.codex/config.toml` can request `danger-full-access` with approvals turned off.
+- `.mcp.json` can start local MCP server commands, and so can `.cursor/mcp.json`,
+  `.vscode/mcp.json` and `.gemini/settings.json` (covered from the next release).
+- `package.json` `postinstall` runs on `npm install`; a Python `backend-path` runs on build.
+- A world-readable `.env` sits next to all of it.
+
+`devflight audit` lists these in about a second. It **runs nothing** from the project:
+no installs, hooks, MCP servers, subprocesses or network calls, and it never prints the
+commands, server names or secret values it finds.
+
+## Try it in 30 seconds
+
+You need [uv](https://docs.astral.sh/uv/) and Python 3.11+.
 
 ```sh
-# Devflight 0.3 or later is required for the gate command.
-devflight gate --path . --base BASE_COMMIT_SHA --draft
-# Save and complete the unapproved draft using the guide, then evaluate it.
-devflight gate --path . --base BASE_COMMIT_SHA --format json
+# Fictional offline demo: no host inspection, no network.
+uvx --from git+https://github.com/innovisora-ai/devflight@v0.3.0 devflight demo --offline
+
+# Audit a checkout you are about to open in an agent.
+uvx --from git+https://github.com/innovisora-ai/devflight@v0.3.0 devflight audit --path ./some-repo
 ```
 
-See the [complete gate guide](docs/security-gate.md) for safe draft saving, the JSON
-contract, limits and CI trust anchors. Gate passage establishes evidence presence and
-binding; it does not authenticate a reviewer, prove tests ran, or prove an app secure.
-Independent CI and protected PR review remain required.
+Example output for a repo with a broad allow rule, an MCP server and a `postinstall` hook:
 
-Review the tagged release source before installing Devflight. For development, install
-a reviewed checkout in an isolated environment with `uv sync --locked` and use
-`uv run --no-sync devflight ...`. Never install the application you intend to inspect
-just to perform its initial static audit.
+```text
+DEVFLIGHT | developer environment preflight
+0 pass | 0 fail | 3 warn | 0 unknown | 1 info
+
+[WARN] Broad Claude tool pre-approval is configured
+  ID: security.claude.broad-allow..claude.settings.json
+[WARN] MCP integrations need a trust review
+  Evidence: 1 server entries configured; 1 specify local commands. Server names,
+  commands, arguments, URLs, and environment values are omitted.
+  ID: security.mcp..mcp.json
+[WARN] Install lifecycle hooks need a trust review
+  Evidence: Declared root lifecycle hooks: postinstall. Commands were neither
+  executed nor included in the report.
+  ID: security.npm.lifecycle.package.json
+```
+
+Use `--fail-on warn` to make warnings fail a CI job, and `--format sarif` to show findings
+in GitHub code scanning. Review the tagged release source before installing Devflight.
+
+| You want to | Run |
+| --- | --- |
+| See what an agent could be allowed to do in a checkout | `devflight audit --path .` |
+| Check Python/Node versions against what the project declares | `devflight check --path .` |
+| Get a reviewable upgrade plan | `devflight plan --path .` |
+| Require security review evidence for a change | `devflight gate --path . --base SHA --draft` |
+| Give your agent a secure-development workflow | [Claude Code / Codex skills](#native-codex-and-claude-code-skills) |
 
 ## Start with a static audit
 
@@ -60,7 +88,7 @@ MCP servers, build backends or project scripts. It checks a defined set of proje
 | --- | --- |
 | Codex sandbox/approval settings | Configured intent for full access, approvals and network access; effective user/managed policy is not inferred |
 | Claude sandbox, broad allow rules and exclusions | Review signals with explicit project-setting and merge caveats |
-| Hooks and MCP integrations | Presence needing a trust review; command bodies, server names, URLs and env values stay out of reports |
+| Hooks and MCP integrations (Claude, Codex, Cursor, VS Code, Gemini CLI project files) | Presence needing a trust review; command bodies, server names, URLs and env values stay out of reports |
 | npm install lifecycle hooks | Declared root hooks that can execute during installs; no script is run |
 | Python `backend-path` | Building may load repository code; the backend is not evaluated |
 | Dotenv permissions | Root filename/mode metadata only; contents, ACLs, ownership and Git tracking are not assessed |
@@ -177,6 +205,36 @@ checkout or workstation is secure. The fictional demo always returns `0`:
 ```sh
 uvx --from git+https://github.com/innovisora-ai/devflight@v0.3.0 devflight demo --offline
 ```
+
+## Security review gate for changes (v0.3)
+
+**Devflight 0.3** adds a language-agnostic gate. It routes changed files to
+general, authorization, input, data, infrastructure and dependency reviews, then binds
+the evidence to exact file bytes and the reviewed base policy. Another edit makes the
+old review stale. Deleted authorization files still require review. The gate never
+executes commands written in the review.
+
+For a Go, Rust, Java, Python, JavaScript, C#, Ruby, PHP, C/C++ or other project, use
+the same workflow: define trust boundaries, implement an abuse-case test, retain its
+CI evidence, and obtain real human review. The [security playbook](docs/security-playbook.md)
+helps choose the test. No additional Python package dependency was added for the gate.
+
+```sh
+# Devflight 0.3 or later is required for the gate command.
+devflight gate --path . --base BASE_COMMIT_SHA --draft
+# Save and complete the unapproved draft using the guide, then evaluate it.
+devflight gate --path . --base BASE_COMMIT_SHA --format json
+```
+
+See the [complete gate guide](docs/security-gate.md) for safe draft saving, the JSON
+contract, limits and CI trust anchors. Gate passage establishes evidence presence and
+binding; it does not authenticate a reviewer, prove tests ran, or prove an app secure.
+Independent CI and protected PR review remain required.
+
+Review the tagged release source before installing Devflight. For development, install
+a reviewed checkout in an isolated environment with `uv sync --locked` and use
+`uv run --no-sync devflight ...`. Never install the application you intend to inspect
+just to perform its initial static audit.
 
 ## Optional Amazon Ergo advice
 
