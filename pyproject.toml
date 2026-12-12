@@ -3,7 +3,7 @@ requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
-name = "innovisora-devflight"
+name = "devflight"
 version = "0.3.0"
 description = "Read-only preflight for AI coding agents: audit Claude Code, Codex, Cursor and MCP config, check Python/Node setup, export SARIF."
 readme = "README.md"

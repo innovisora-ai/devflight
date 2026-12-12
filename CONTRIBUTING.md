@@ -28,3 +28,17 @@ Workspace-root auto-discovery needs a design discussion and representative fixtu
 
 CI uses synthetic fixtures and requires no cloud credentials or paid model calls.
 Respectful technical feedback is welcome. Review timing and support are best-effort.
+
+## Releasing
+
+Releases publish to PyPI as `devflight` through `.github/workflows/release.yml`, using PyPI
+trusted publishing, so no API token is stored in the repository.
+
+1. Update `version` in `pyproject.toml` and `CHANGELOG.md` in a reviewed pull request.
+2. After it merges, create a GitHub release whose tag is `v` plus that version (for example
+   `v0.3.1`) and publish it.
+3. The workflow checks the tag against the version, runs the tests, builds, checks the package
+   metadata and publishes. A maintainer approves the `pypi` environment if it requires review.
+
+One-time setup on PyPI: add a pending trusted publisher for project `devflight` with owner
+`innovisora-ai`, repository `devflight`, workflow `release.yml` and environment `pypi`.
