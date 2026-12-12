@@ -17,9 +17,27 @@ FILES = (
     (".cursor/mcp.json", "mcp"),
     (".vscode/mcp.json", "vscode-mcp"),
     (".gemini/settings.json", "mcp"),
+    (".kiro/settings/mcp.json", "mcp"),
     ("package.json", "npm"),
     ("pyproject.toml", "python"),
 )
+# Files and folders that coding agents load as instructions. Only their presence is
+# checked (no reads, no link following), so reports show these fixed paths and nothing else.
+INSTRUCTION_PATHS = (
+    "AGENTS.md",
+    "CLAUDE.md",
+    "GEMINI.md",
+    ".cursorrules",
+    ".cursor/rules",
+    ".windsurfrules",
+    ".clinerules",
+    ".roo/rules",
+    ".kiro/steering",
+    ".github/copilot-instructions.md",
+    ".github/instructions",
+)
+# Per-server keys that let an agent call MCP tools without asking (Kiro, Cline, Roo Code).
+PREAPPROVAL_KEYS = ("autoApprove", "alwaysAllow")
 MISSING = object()
 
 
@@ -100,6 +118,21 @@ def audit(root: Path) -> Report:
                     file,
                 )
             local = sum(isinstance(v, dict) and "command" in v for v in servers.values())
+            preapproved = sum(
+                isinstance(v, dict)
+                and any(isinstance(v.get(key), list) and v.get(key) for key in PREAPPROVAL_KEYS)
+                for v in servers.values()
+            )
+            if preapproved:
+                add(
+                    "mcp-preapproved",
+                    "warn",
+                    "MCP tools are pre-approved",
+                    f"{preapproved} server entries pre-approve tools, so an agent can call them "
+                    "without asking. Server and tool names are omitted.",
+                    file,
+                    "Remove pre-approvals from untrusted projects and approve tools yourself.",
+                )
             add(
                 "mcp",
                 "warn",
@@ -339,6 +372,23 @@ def audit(root: Path) -> Report:
             "warn",
             "Dotenv-like paths are links or special files",
             f"{unusual} root dotenv-like paths were not regular files. Targets were not opened.",
+        )
+    present = []
+    for name in INSTRUCTION_PATHS:
+        try:
+            os.lstat(root.joinpath(*name.split("/")))
+        except OSError:
+            continue
+        present.append(name)
+    if present:
+        add(
+            "agent-instructions",
+            "info",
+            "Agent instruction files are present",
+            "Coding agents load these as instructions: " + ", ".join(present) + ". "
+            "Only presence was checked; contents were not read and links were not followed.",
+            action="Read these files before letting an agent work in the project; "
+            "they can steer what it runs.",
         )
     add(
         "coverage",

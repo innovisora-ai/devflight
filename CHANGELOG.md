@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Audit Kiro project MCP configuration (`.kiro/settings/mcp.json`).
+- Warn when MCP server entries pre-approve tools with `autoApprove` or `alwaysAllow`, with
+  counts only.
+- List agent instruction files that are present (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`,
+  `.cursorrules`, `.cursor/rules/`, `.windsurfrules`, `.clinerules`, `.roo/rules/`,
+  `.kiro/steering/`, `.github/copilot-instructions.md`, `.github/instructions/`) as an
+  `info` finding. Contents are not read (#9).
+
 ## 0.3.1 — December 12, 2026
 
 First release published to PyPI as `devflight`.
