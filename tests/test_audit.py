@@ -5,6 +5,7 @@ import pytest
 
 from devflight.audit import audit
 from devflight.cli import main
+from devflight.render import render
 from devflight.sarif import render_sarif
 
 
@@ -53,6 +54,7 @@ def test_mcp_and_hooks_are_reported_without_commands_or_credentials(tmp_path):
     ("name", "key"),
     [
         (".cursor/mcp.json", "mcpServers"),
+        (".roo/mcp.json", "mcpServers"),
         (".vscode/mcp.json", "servers"),
         (".vscode/mcp.json", "mcpServers"),
         (".gemini/settings.json", "mcpServers"),
@@ -60,17 +62,19 @@ def test_mcp_and_hooks_are_reported_without_commands_or_credentials(tmp_path):
     ],
 )
 def test_other_agent_clients_mcp_configs_are_reviewed_without_values(tmp_path, name, key):
-    secret = "SYNTHETIC_PRIVATE_CANARY"
+    server, command, value = ("SYNTHETIC_SERVER", "SYNTHETIC_COMMAND", "SYNTHETIC_ENV_VALUE")
     write(
         tmp_path,
         name,
-        json.dumps({key: {secret: {"command": secret, "env": {"TOKEN": secret}}}}),
+        json.dumps({key: {server: {"command": command, "env": {"TOKEN": value}}}}),
     )
     report = audit(tmp_path)
     mcp = [f for f in report.findings if f.id.startswith("security.mcp.") and f.file == name]
     assert len(mcp) == 1 and mcp[0].status == "warn"
     assert "1 specify local commands" in mcp[0].evidence
-    assert secret not in json.dumps(report.to_dict())
+    for format in ("text", "markdown", "json", "sarif"):
+        output = render(report, format=format)
+        assert all(canary not in output for canary in (server, command, value))
 
 
 @pytest.mark.parametrize("key", ["autoApprove", "alwaysAllow"])
