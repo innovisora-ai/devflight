@@ -23,7 +23,7 @@ synthetic canary protections on macOS. See the linked validation reports for sco
 Try the fictional offline demo:
 
 ```sh
-uvx --from git+https://github.com/innovisora-ai/devflight@v0.3.0 devflight demo --offline
+uvx --from git+https://github.com/innovisora-ai/devflight@v0.3.1 devflight demo --offline
 ```
 
 Checks are deterministic, with explicit unknown results and SARIF export. Version probes
