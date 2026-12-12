@@ -38,3 +38,21 @@ jobs:
       - run: uv run --no-sync devflight demo --offline
       - run: uv run --no-sync devflight audit --path . --format sarif
       - run: uv build
+
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: devflight
+        uses: ./
+        with:
+          upload-sarif: 'false'
+      - name: Check the action's outputs
+        env:
+          CODE: ${{ steps.devflight.outputs.exit-code }}
+          SARIF: ${{ steps.devflight.outputs.sarif-file }}
+        run: |
+          test "$CODE" = "0"
+          python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['version']=='2.1.0'" "$SARIF"

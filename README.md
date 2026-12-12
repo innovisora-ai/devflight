@@ -210,6 +210,43 @@ checkout or workstation is secure. The fictional demo always returns `0`:
 uvx --from git+https://github.com/innovisora-ai/devflight@v0.3.1 devflight demo --offline
 ```
 
+## Run it in GitHub Actions and pre-commit
+
+From v0.3.1, Devflight is also a GitHub Action. It audits the checkout, writes the report to
+the job summary and uploads SARIF so findings show in the repository's Security tab:
+
+```yaml
+name: Agent config audit
+on: [push, pull_request]
+permissions:
+  contents: read
+  security-events: write
+jobs:
+  devflight:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: innovisora-ai/devflight@v0.3.1
+        with:
+          fail-on: warn          # default: fail
+          # upload-sarif: 'false' # skip code scanning upload
+```
+
+Pin the action to a full commit SHA in production. The action installs Devflight from its own
+source; it never installs or runs the audited project's dependencies.
+
+To check before each commit with [pre-commit](https://pre-commit.com/):
+
+```yaml
+repos:
+  - repo: https://github.com/innovisora-ai/devflight
+    rev: v0.3.1
+    hooks:
+      - id: devflight-audit
+```
+
 ## Security review gate for changes (v0.3)
 
 **Devflight 0.3** adds a language-agnostic gate. It routes changed files to

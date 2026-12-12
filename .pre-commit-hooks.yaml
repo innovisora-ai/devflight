@@ -1,0 +1,9 @@
+- id: devflight-audit
+  name: devflight audit
+  description: Read-only audit of AI coding-agent, MCP and install-hook configuration.
+  entry: devflight audit --path .
+  language: python
+  language_version: python3
+  pass_filenames: false
+  always_run: true
+  stages: [pre-commit, pre-push, manual]

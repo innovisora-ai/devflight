@@ -1,0 +1,82 @@
+name: Devflight agent-config audit
+description: >-
+  Read-only audit of a repository's AI coding-agent and MCP configuration and install
+  hooks, with SARIF for GitHub code scanning. Runs nothing from the audited project.
+author: Innovisora AI
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  path:
+    description: Project root to audit, relative to the workspace.
+    required: false
+    default: '.'
+  fail-on:
+    description: Fail the step on `fail` findings only, or also on `warn` findings.
+    required: false
+    default: fail
+  upload-sarif:
+    description: >-
+      Upload the SARIF report to GitHub code scanning. Needs the `security-events: write`
+      permission on the job.
+    required: false
+    default: 'true'
+  sarif-file:
+    description: Where to write the SARIF report.
+    required: false
+    default: devflight.sarif
+  category:
+    description: Code scanning category for the uploaded report.
+    required: false
+    default: devflight
+  python-version:
+    description: Python used to run Devflight (3.11 or newer).
+    required: false
+    default: '3.14'
+
+outputs:
+  exit-code:
+    description: Devflight's exit code (0 clean, 1 failed check, 2 incomplete or unknown).
+    value: ${{ steps.audit.outputs.exit-code }}
+  sarif-file:
+    description: Path of the SARIF report.
+    value: ${{ inputs.sarif-file }}
+
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        python-version: ${{ inputs.python-version }}
+    - id: audit
+      name: Run devflight audit
+      shell: bash
+      env:
+        DEVFLIGHT_SOURCE: ${{ github.action_path }}
+        AUDIT_PATH: ${{ inputs.path }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        SARIF_FILE: ${{ inputs.sarif-file }}
+      run: |
+        set +e
+        run_devflight() { uv tool run --from "$DEVFLIGHT_SOURCE" devflight "$@"; }
+        run_devflight audit --path "$AUDIT_PATH" --format markdown >> "$GITHUB_STEP_SUMMARY"
+        run_devflight audit --path "$AUDIT_PATH" --format sarif --fail-on "$FAIL_ON" > "$SARIF_FILE"
+        code=$?
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        exit 0
+    - name: Upload SARIF to code scanning
+      if: ${{ inputs.upload-sarif == 'true' }}
+      uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+      with:
+        sarif_file: ${{ inputs.sarif-file }}
+        category: ${{ inputs.category }}
+    - name: Apply the fail-on threshold
+      shell: bash
+      env:
+        CODE: ${{ steps.audit.outputs.exit-code }}
+      run: |
+        if [ "$CODE" != "0" ]; then
+          echo "::error title=Devflight::devflight audit exited with code $CODE; see the job summary."
+          exit "$CODE"
+        fi
