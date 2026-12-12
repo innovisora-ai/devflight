@@ -3,7 +3,7 @@ requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
-name = "innovisora-devflight"
+name = "devflight"
 version = "0.3.0"
 description = "Static agent-security checks, developer setup diagnostics, and reviewable plans."
 readme = "README.md"
