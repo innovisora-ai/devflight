@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: If you use Devflight in research or reports, please cite it as below.
+title: "Devflight: read-only preflight for AI coding agents"
+type: software
+authors:
+  - name: Innovisora AI
+repository-code: https://github.com/innovisora-ai/devflight
+license: Apache-2.0
+version: 0.3.1
+date-released: 2026-12-12
+keywords:
+  - ai-agents
+  - mcp
+  - claude-code
+  - codex
+  - cursor
+  - security
+  - sarif
+abstract: >-
+  Devflight statically audits a repository's AI coding-agent and MCP configuration
+  (Claude Code, Codex, Cursor, VS Code, Gemini CLI) and package install hooks before an
+  agent runs, without executing anything from the project, and reports text, JSON,
+  markdown or SARIF.
