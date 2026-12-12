@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Audit project MCP configuration for Cursor (`.cursor/mcp.json`), VS Code (`.vscode/mcp.json`,
+  `servers` or `mcpServers`) and Gemini CLI (`.gemini/settings.json`), with the same
+  value-free reporting as `.mcp.json`.
+- README: plain-language value statement, 30-second quick start, sample output and a task table.
+- Add a feature request form and route questions to Discussions.
+
 ## 0.3.0 — December 4, 2026
 
 - Add a language-agnostic security review gate binding required evidence to exact changed

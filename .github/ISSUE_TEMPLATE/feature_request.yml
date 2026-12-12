@@ -1,0 +1,26 @@
+name: Suggest a check or improvement
+description: A config file, agent client, ecosystem or workflow Devflight should cover
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: "Use synthetic examples. Do not include secrets, tokens, private paths or account details."
+  - type: textarea
+    id: problem
+    attributes:
+      label: What risk or setup problem should Devflight surface?
+      description: For example, an agent client's project config file or a lockfile/runtime mismatch.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Minimal synthetic example
+      description: The file name and a small made-up snippet that shows the setting.
+    validations:
+      required: true
+  - type: textarea
+    id: source
+    attributes:
+      label: Official documentation for that setting
+      description: A link to the tool's own docs helps keep checks accurate.

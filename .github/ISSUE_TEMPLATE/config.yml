@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/innovisora-ai/devflight/discussions
+    about: Ask how to use Devflight or share how it fits your workflow.
+  - name: Report a security vulnerability
+    url: https://github.com/innovisora-ai/devflight/blob/main/SECURITY.md
+    about: Please follow the private reporting process instead of opening a public issue.
