@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Devflight: see what an AI coding agent can do in a repo before you open it</title>
-<meta name="description" content="Devflight is a free, open-source, read-only audit of Claude Code, Codex, Cursor, VS Code, Gemini CLI and MCP configuration. It runs nothing from the project and reports in text, JSON, Markdown or SARIF.">
+<meta name="description" content="Devflight is a free, open-source, read-only audit of Claude Code, Codex, Cursor, VS Code, Gemini CLI, Kiro and MCP configuration. It runs nothing from the project and reports in text, JSON, Markdown or SARIF.">
 <meta property="og:title" content="Devflight: audit AI agent and MCP config before you trust a repo">
 <meta property="og:description" content="Read-only. Runs nothing from the project. Works as a CLI, a GitHub Action and a pre-commit hook.">
 <meta property="og:type" content="website">
@@ -36,7 +36,7 @@
 <body>
 <main>
   <h1>See what an AI coding agent can do in a repo before you open it</h1>
-  <p class="lead">Devflight is a free, read-only audit of the files that decide what Claude Code, Codex, Cursor, VS Code, Gemini CLI and MCP servers are allowed to do. It runs nothing from the project and keeps secrets out of its reports.</p>
+  <p class="lead">Devflight is a free, read-only audit of the files that decide what Claude Code, Codex, Cursor, VS Code, Gemini CLI, Kiro and MCP servers are allowed to do. It runs nothing from the project and keeps secrets out of its reports.</p>
   <div class="buttons">
     <a class="primary" href="https://github.com/innovisora-ai/devflight">View on GitHub</a>
     <a href="https://github.com/innovisora-ai/devflight#run-it-in-github-actions-and-pre-commit">Add it to CI</a>
@@ -47,7 +47,9 @@
   <ul>
     <li><code>.claude/settings.json</code> can pre-approve <code>Bash(*)</code> or ask for bypass mode.</li>
     <li><code>.codex/config.toml</code> can request full access with approvals turned off.</li>
-    <li><code>.mcp.json</code>, <code>.cursor/mcp.json</code>, <code>.vscode/mcp.json</code> and <code>.gemini/settings.json</code> can start local MCP server commands.</li>
+    <li><code>.mcp.json</code>, <code>.cursor/mcp.json</code>, <code>.vscode/mcp.json</code>, <code>.gemini/settings.json</code> and <code>.kiro/settings/mcp.json</code> can start local MCP server commands.</li>
+    <li>An <code>autoApprove</code> or <code>alwaysAllow</code> list lets the agent call MCP tools without asking.</li>
+    <li><code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>.cursorrules</code> and similar files are read by the agent as instructions.</li>
     <li><code>package.json</code> <code>postinstall</code> runs on <code>npm install</code>, and a Python <code>backend-path</code> runs on build.</li>
     <li>A world-readable <code>.env</code> can sit next to all of it.</li>
   </ul>

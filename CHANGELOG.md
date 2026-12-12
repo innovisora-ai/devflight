@@ -2,14 +2,6 @@
 
 ## Unreleased
 
-- Audit Kiro project MCP configuration (`.kiro/settings/mcp.json`).
-- Warn when MCP server entries pre-approve tools with `autoApprove` or `alwaysAllow`, with
-  counts only.
-- List agent instruction files that are present (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`,
-  `.cursorrules`, `.cursor/rules/`, `.windsurfrules`, `.clinerules`, `.roo/rules/`,
-  `.kiro/steering/`, `.github/copilot-instructions.md`, `.github/instructions/`) as an
-  `info` finding. Contents are not read (#9).
-
 ## 0.3.1 — December 12, 2026
 
 First release published to PyPI as `devflight`.
@@ -21,6 +13,15 @@ First release published to PyPI as `devflight`.
 - Add a feature request form and route questions to Discussions.
 - Ship a GitHub Action (`uses: innovisora-ai/devflight@v0.3.1`) that writes the audit to the
   job summary and uploads SARIF to code scanning, plus a `devflight-audit` pre-commit hook.
+- Audit Kiro project MCP configuration (`.kiro/settings/mcp.json`).
+- Warn when MCP server entries pre-approve tools with `autoApprove` or `alwaysAllow`, with
+  counts only.
+- List agent instruction files that are present (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`,
+  `.cursorrules`, `.cursor/rules/`, `.windsurfrules`, `.clinerules`, `.roo/rules/`,
+  `.kiro/steering/`, `.github/copilot-instructions.md`, `.github/instructions/`) as an
+  `info` finding. Contents are not read (#9).
+- README: how Devflight fits with other security tools; copy-paste workflow and pre-commit
+  examples; a static landing page in `site/` with a hand-run Pages workflow.
 
 ## 0.3.0 — December 4, 2026
 
