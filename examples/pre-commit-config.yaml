@@ -1,0 +1,7 @@
+# Copy into .pre-commit-config.yaml, then run: pre-commit install
+# The hook audits the repository root before each commit and push.
+repos:
+  - repo: https://github.com/innovisora-ai/devflight
+    rev: v0.3.1
+    hooks:
+      - id: devflight-audit

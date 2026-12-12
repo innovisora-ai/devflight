@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Devflight: see what an AI coding agent can do in a repo before you open it</title>
+<meta name="description" content="Devflight is a free, open-source, read-only audit of Claude Code, Codex, Cursor, VS Code, Gemini CLI and MCP configuration. It runs nothing from the project and reports in text, JSON, Markdown or SARIF.">
+<meta property="og:title" content="Devflight: audit AI agent and MCP config before you trust a repo">
+<meta property="og:description" content="Read-only. Runs nothing from the project. Works as a CLI, a GitHub Action and a pre-commit hook.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://innovisora-ai.github.io/devflight/">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<style>
+  :root { color-scheme: light dark; --fg: #1a1a1a; --muted: #5a5a5a; --bg: #fbfbf9; --panel: #f0efea; --line: #d9d7cf; --accent: #1f5f8b; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fg: #ececea; --muted: #a8a8a3; --bg: #151515; --panel: #202020; --line: #333; --accent: #7fb6dd; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 17px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); }
+  main { max-width: 760px; margin: 0 auto; padding: 56px 22px 72px; }
+  h1 { font-size: 2.1rem; line-height: 1.2; margin: 0 0 14px; }
+  h2 { font-size: 1.25rem; margin: 44px 0 10px; }
+  p, li { color: var(--fg); }
+  .lead { font-size: 1.15rem; color: var(--muted); margin: 0 0 26px; }
+  a { color: var(--accent); }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; overflow-x: auto; font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.92em; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 8px; }
+  .buttons a { display: inline-block; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--line); text-decoration: none; font-weight: 600; }
+  .buttons a.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+  table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  footer { margin-top: 56px; color: var(--muted); font-size: 0.9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>See what an AI coding agent can do in a repo before you open it</h1>
+  <p class="lead">Devflight is a free, read-only audit of the files that decide what Claude Code, Codex, Cursor, VS Code, Gemini CLI and MCP servers are allowed to do. It runs nothing from the project and keeps secrets out of its reports.</p>
+  <div class="buttons">
+    <a class="primary" href="https://github.com/innovisora-ai/devflight">View on GitHub</a>
+    <a href="https://github.com/innovisora-ai/devflight#run-it-in-github-actions-and-pre-commit">Add it to CI</a>
+  </div>
+
+  <h2>Why it matters</h2>
+  <p>When you clone a repo, or an agent writes one for you, files you may never read decide what happens next:</p>
+  <ul>
+    <li><code>.claude/settings.json</code> can pre-approve <code>Bash(*)</code> or ask for bypass mode.</li>
+    <li><code>.codex/config.toml</code> can request full access with approvals turned off.</li>
+    <li><code>.mcp.json</code>, <code>.cursor/mcp.json</code>, <code>.vscode/mcp.json</code> and <code>.gemini/settings.json</code> can start local MCP server commands.</li>
+    <li><code>package.json</code> <code>postinstall</code> runs on <code>npm install</code>, and a Python <code>backend-path</code> runs on build.</li>
+    <li>A world-readable <code>.env</code> can sit next to all of it.</li>
+  </ul>
+
+  <h2>Try it</h2>
+  <pre><code># Install once (Python 3.11+)
+uv tool install devflight      # or: pipx install devflight
+
+# Audit a checkout before you open it in an agent
+devflight audit --path ./some-repo
+
+# Offline demo on a fictional project
+devflight demo --offline</code></pre>
+  <p>Example output for a repo with a broad allow rule, an MCP server and a <code>postinstall</code> hook:</p>
+  <pre><code>0 pass | 0 fail | 3 warn | 0 unknown | 1 info
+
+[WARN] Broad Claude tool pre-approval is configured
+[WARN] MCP integrations need a trust review
+  Evidence: 1 server entries configured; 1 specify local commands. Server names,
+  commands, arguments, URLs, and environment values are omitted.
+[WARN] Install lifecycle hooks need a trust review</code></pre>
+
+  <h2>What it promises, and what it doesn't</h2>
+  <table>
+    <tr><th>It does</th><th>It does not</th></tr>
+    <tr><td>Read a fixed set of project files and report what they allow</td><td>Start subprocesses, MCP servers, hooks, build backends or project scripts</td></tr>
+    <tr><td>Report counts and setting names</td><td>Print server names, commands, URLs or environment values</td></tr>
+    <tr><td>Mark malformed, oversized or symlinked files as <code>unknown</code></td><td>Follow links or guess at what it could not read</td></tr>
+    <tr><td>Output text, JSON, Markdown or SARIF with clear exit codes</td><td>Scan dependencies for CVEs or prove a machine is secure</td></tr>
+  </table>
+
+  <h2>Run it in CI</h2>
+  <pre><code>- uses: innovisora-ai/devflight@v0.3.1
+  with:
+    fail-on: warn</code></pre>
+  <p>The GitHub Action writes the report to the job summary and uploads SARIF, so findings show in the Security tab. A <a href="https://github.com/innovisora-ai/devflight/blob/main/examples/pre-commit-config.yaml">pre-commit hook</a> and a <a href="https://github.com/innovisora-ai/devflight/blob/main/examples/workflows/devflight-audit.yml">copy-paste workflow</a> are in the repo.</p>
+
+  <footer>
+    <p>Apache-2.0. Built by <a href="https://github.com/innovisora-ai">Innovisora AI</a>. Issues and ideas are welcome on <a href="https://github.com/innovisora-ai/devflight/issues">GitHub</a>.</p>
+  </footer>
+</main>
+</body>
+</html>

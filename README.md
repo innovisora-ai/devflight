@@ -303,6 +303,23 @@ outside the application's containment guarantees.
 there is no credit-only spend switch or shared Innovisora API key. The default 12,000-token
 output limit includes reasoning. See [AWS setup and pricing](docs/aws.md).
 
+## How it fits with other tools
+
+Devflight answers one question: what does this checkout's configuration let an AI coding
+agent do before anyone reads it? It pairs well with tools that answer different questions.
+
+| Question | Use | Devflight's part |
+| --- | --- | --- |
+| Is a running MCP server or its tool descriptions safe? | An MCP server scanner | Devflight never starts servers; it shows which ones a project would start and which tools are pre-approved |
+| Do my dependencies have known vulnerabilities? | `pip-audit`, `npm audit` or your SCA tool | Devflight does not look up CVEs; `check` and `plan` compare declared Python/Node versions |
+| Are secrets committed to the repo? | A secret scanner such as gitleaks | Devflight only checks root `.env` file permissions and never reads their contents |
+| Is the application code itself vulnerable? | A SAST tool such as CodeQL or Semgrep | Devflight's SARIF output can sit next to theirs in code scanning |
+| What will this repo let my agent run? | Devflight | Static audit of agent, MCP, install-hook and build settings, with no execution |
+
+Ready-to-copy files: [GitHub workflow](examples/workflows/devflight-audit.yml),
+[pre-commit config](examples/pre-commit-config.yaml) and the
+[security gate bootstrap](examples/security-gate.workflow.yml).
+
 ## Boundaries and development
 
 Opt-in executables must be trusted. Minimal child environments, temporary working
@@ -314,7 +331,8 @@ untrusted code and verify effective provider controls with synthetic canaries.
 See [architecture](docs/architecture.md), [research](docs/research.md), [security](SECURITY.md)
 and [contribution guidance](CONTRIBUTING.md). The alpha has cross-platform fixture CI;
 compatibility with every version-manager shim or provider sandbox is not claimed.
-There is no official PyPI release; distribution is through tagged source and GitHub assets.
+Releases from v0.3.1 are published to PyPI as `devflight` through trusted publishing;
+earlier versions are tagged source only.
 
 Useful contributions: reproducible false positives, supported declaration fixtures,
 Windows native-executable behavior and measured onboarding feedback. If Devflight is useful
