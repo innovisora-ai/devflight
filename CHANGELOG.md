@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.3.1 — December 12, 2026
+
+First release published to PyPI as `devflight`.
+
 - Audit project MCP configuration for Cursor (`.cursor/mcp.json`), VS Code (`.vscode/mcp.json`,
   `servers` or `mcpServers`) and Gemini CLI (`.gemini/settings.json`), with the same
   value-free reporting as `.mcp.json`.

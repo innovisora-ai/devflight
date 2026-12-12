@@ -7,6 +7,7 @@
 [![CI](https://github.com/innovisora-ai/devflight/actions/workflows/ci.yml/badge.svg)](https://github.com/innovisora-ai/devflight/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
+[![PyPI](https://img.shields.io/pypi/v/devflight.svg)](https://pypi.org/project/devflight/)
 
 A read-only preflight for developers who build with Claude Code, Codex, Cursor, VS Code
 and Gemini CLI. Static agent-config audit, Python/Node setup checks, SARIF for CI, and
@@ -22,7 +23,7 @@ Files you may never read decide what happens next:
 - `.claude/settings.json` can pre-approve `Bash(*)` or ask for bypass mode.
 - `.codex/config.toml` can request `danger-full-access` with approvals turned off.
 - `.mcp.json` can start local MCP server commands, and so can `.cursor/mcp.json`,
-  `.vscode/mcp.json` and `.gemini/settings.json` (covered from the next release).
+  `.vscode/mcp.json` and `.gemini/settings.json`.
 - `package.json` `postinstall` runs on `npm install`; a Python `backend-path` runs on build.
 - A world-readable `.env` sits next to all of it.
 
@@ -36,10 +37,10 @@ You need [uv](https://docs.astral.sh/uv/) and Python 3.11+.
 
 ```sh
 # Fictional offline demo: no host inspection, no network.
-uvx --from git+https://github.com/innovisora-ai/devflight@v0.3.0 devflight demo --offline
+uvx --from git+https://github.com/innovisora-ai/devflight@v0.3.1 devflight demo --offline
 
 # Audit a checkout you are about to open in an agent.
-uvx --from git+https://github.com/innovisora-ai/devflight@v0.3.0 devflight audit --path ./some-repo
+uvx --from git+https://github.com/innovisora-ai/devflight@v0.3.1 devflight audit --path ./some-repo
 ```
 
 Example output for a repo with a broad allow rule, an MCP server and a `postinstall` hook:
@@ -77,9 +78,12 @@ Requires Python 3.11+ and a trusted installation of Devflight. Inspecting a chec
 never requires installing or running that checkout's dependencies.
 
 ```sh
-uv tool install git+https://github.com/innovisora-ai/devflight@v0.3.0
+uv tool install devflight        # or: pipx install devflight
 devflight audit --path /path/to/checkout
 ```
+
+To install from a pinned source tag instead of PyPI:
+`uv tool install git+https://github.com/innovisora-ai/devflight@v0.3.1`.
 
 `audit` launches **no subprocesses**, makes no network calls, and executes no hooks,
 MCP servers, build backends or project scripts. It checks a defined set of project files:
@@ -203,7 +207,7 @@ coverage notes; that means no failure was found on the inspected surfaces, not t
 checkout or workstation is secure. The fictional demo always returns `0`:
 
 ```sh
-uvx --from git+https://github.com/innovisora-ai/devflight@v0.3.0 devflight demo --offline
+uvx --from git+https://github.com/innovisora-ai/devflight@v0.3.1 devflight demo --offline
 ```
 
 ## Security review gate for changes (v0.3)
