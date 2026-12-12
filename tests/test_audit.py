@@ -56,6 +56,7 @@ def test_mcp_and_hooks_are_reported_without_commands_or_credentials(tmp_path):
         (".vscode/mcp.json", "servers"),
         (".vscode/mcp.json", "mcpServers"),
         (".gemini/settings.json", "mcpServers"),
+        (".kiro/settings/mcp.json", "mcpServers"),
     ],
 )
 def test_other_agent_clients_mcp_configs_are_reviewed_without_values(tmp_path, name, key):
@@ -70,6 +71,68 @@ def test_other_agent_clients_mcp_configs_are_reviewed_without_values(tmp_path, n
     assert len(mcp) == 1 and mcp[0].status == "warn"
     assert "1 specify local commands" in mcp[0].evidence
     assert secret not in json.dumps(report.to_dict())
+
+
+@pytest.mark.parametrize("key", ["autoApprove", "alwaysAllow"])
+def test_preapproved_mcp_tools_warn_with_counts_only(tmp_path, key):
+    secret = "SYNTHETIC_PRIVATE_CANARY"
+    servers = {
+        secret + "1": {"command": secret, key: [secret + "_tool"]},
+        secret + "2": {"url": "https://" + secret + ".invalid", key: ["*"]},
+        secret + "3": {"command": secret, key: []},
+    }
+    write(tmp_path, ".kiro/settings/mcp.json", json.dumps({"mcpServers": servers}))
+    report = audit(tmp_path)
+    found = [f for f in report.findings if f.id.startswith("security.mcp-preapproved.")]
+    assert len(found) == 1 and found[0].status == "warn"
+    assert found[0].evidence.startswith("2 server entries pre-approve tools")
+    assert report.exit_code() == 0
+    assert report.exit_code("warn") == 1
+    dumped = json.dumps(report.to_dict()) + render_sarif(report)
+    assert secret not in dumped
+
+
+def test_mcp_without_preapproval_has_no_preapproval_warning(tmp_path):
+    write(tmp_path, ".mcp.json", json.dumps({"mcpServers": {"a": {"command": "x"}}}))
+    report = audit(tmp_path)
+    assert not [f for f in report.findings if "mcp-preapproved" in f.id]
+
+
+def test_agent_instruction_files_are_listed_by_path_only(tmp_path):
+    secret = "SYNTHETIC_PRIVATE_CANARY"
+    write(tmp_path, "AGENTS.md", secret)
+    write(tmp_path, ".cursor/rules/style.mdc", secret)
+    write(tmp_path, ".github/copilot-instructions.md", secret)
+    report = audit(tmp_path)
+    found = [f for f in report.findings if f.id == "security.agent-instructions"]
+    assert len(found) == 1 and found[0].status == "info"
+    for name in ("AGENTS.md", ".cursor/rules", ".github/copilot-instructions.md"):
+        assert name in found[0].evidence
+    assert "CLAUDE.md" not in found[0].evidence
+    assert secret not in json.dumps(report.to_dict()) + render_sarif(report)
+    assert report.exit_code("warn") == 0
+
+
+def test_no_agent_instruction_finding_without_files(tmp_path):
+    report = audit(tmp_path)
+    assert not [f for f in report.findings if f.id == "security.agent-instructions"]
+
+
+@pytest.mark.skipif(not hasattr(os, "symlink"), reason="symlinks unavailable")
+def test_agent_instruction_symlink_is_not_followed(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "target.md").write_text("SYNTHETIC_PRIVATE_CANARY")
+    project = tmp_path / "project"
+    project.mkdir()
+    try:
+        os.symlink(outside / "target.md", project / "CLAUDE.md")
+    except OSError:
+        pytest.skip("symlink creation not permitted")
+    report = audit(project)
+    found = [f for f in report.findings if f.id == "security.agent-instructions"]
+    assert len(found) == 1 and "CLAUDE.md" in found[0].evidence
+    assert "SYNTHETIC_PRIVATE_CANARY" not in json.dumps(report.to_dict())
 
 
 def test_install_and_build_hooks_are_static_review_signals(tmp_path):
