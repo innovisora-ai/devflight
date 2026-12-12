@@ -7,6 +7,8 @@
   value-free reporting as `.mcp.json`.
 - README: plain-language value statement, 30-second quick start, sample output and a task table.
 - Add a feature request form and route questions to Discussions.
+- Ship a GitHub Action (`uses: innovisora-ai/devflight@v0.3.1`) that writes the audit to the
+  job summary and uploads SARIF to code scanning, plus a `devflight-audit` pre-commit hook.
 
 ## 0.3.0 — December 4, 2026
 
