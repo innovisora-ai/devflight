@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Audit Roo Code project MCP configuration (`.roo/mcp.json`) without reporting
+  server names, commands or environment values.
+
 ## 0.3.1 — December 12, 2026
 
 First release published to PyPI as `devflight`.

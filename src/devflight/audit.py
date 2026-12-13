@@ -15,6 +15,7 @@ FILES = (
     (".claude/settings.local.json", "claude"),
     (".mcp.json", "mcp"),
     (".cursor/mcp.json", "mcp"),
+    (".roo/mcp.json", "mcp"),
     (".vscode/mcp.json", "vscode-mcp"),
     (".gemini/settings.json", "mcp"),
     (".kiro/settings/mcp.json", "mcp"),

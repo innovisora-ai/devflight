@@ -23,7 +23,8 @@ Files you may never read decide what happens next:
 - `.claude/settings.json` can pre-approve `Bash(*)` or ask for bypass mode.
 - `.codex/config.toml` can request `danger-full-access` with approvals turned off.
 - `.mcp.json` can start local MCP server commands, and so can `.cursor/mcp.json`,
-  `.vscode/mcp.json`, `.gemini/settings.json` and `.kiro/settings/mcp.json`.
+  `.vscode/mcp.json`, `.gemini/settings.json`, `.kiro/settings/mcp.json` and
+  `.roo/mcp.json`.
 - An `autoApprove` or `alwaysAllow` list lets the agent call those MCP tools without asking.
 - `AGENTS.md`, `CLAUDE.md`, `.cursorrules` and similar files are read by the agent as
   instructions.
@@ -95,7 +96,7 @@ MCP servers, build backends or project scripts. It checks a defined set of proje
 | --- | --- |
 | Codex sandbox/approval settings | Configured intent for full access, approvals and network access; effective user/managed policy is not inferred |
 | Claude sandbox, broad allow rules and exclusions | Review signals with explicit project-setting and merge caveats |
-| Hooks and MCP integrations (Claude, Codex, Cursor, VS Code, Gemini CLI, Kiro project files) | Presence needing a trust review; command bodies, server names, URLs and env values stay out of reports |
+| Hooks and MCP integrations (Claude, Codex, Cursor, VS Code, Gemini CLI, Kiro, Roo Code project files) | Presence needing a trust review; command bodies, server names, URLs and env values stay out of reports |
 | Pre-approved MCP tools (`autoApprove`, `alwaysAllow`) | How many server entries let the agent call tools without asking; tool and server names are omitted |
 | Agent instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.cursor/rules/`, `.windsurfrules`, `.clinerules`, `.roo/rules/`, `.kiro/steering/`, Copilot instructions) | Which ones exist, as an `info` finding; contents are not read and links are not followed |
 | npm install lifecycle hooks | Declared root hooks that can execute during installs; no script is run |
