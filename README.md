@@ -116,6 +116,9 @@ MCP servers, build backends or project scripts. It checks a defined set of proje
 | Dotenv permissions | Root filename/mode metadata only; contents, ACLs, ownership and Git tracking are not assessed |
 | Coverage problems | Malformed, unsupported, oversized, symlinked or unverifiable files become `unknown` |
 
+To see every check, the threat it answers and the CVE or write-up behind it, run
+`devflight rules` (also `--format markdown` or `--format json`).
+
 This is a scoped posture check, not a vulnerability scan or a guarantee that a machine
 cannot be compromised. Read the [deep audit](docs/audit-2026-12-04.md) for reproduced
 v0.1 defects, fixes and remaining boundaries.
