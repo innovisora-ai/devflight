@@ -13,6 +13,8 @@ A read-only preflight for developers who build with Claude Code, Codex, Cursor, 
 Gemini CLI and Kiro. Static agent-config audit, Python/Node setup checks, SARIF for CI, and
 secure-development skills for your agent.
 
+<img src="docs/images/demo.gif" alt="devflight audit on a cloned repo: it flags a broad Claude Bash allow rule, pre-approved MCP tools, two MCP servers that run local commands and an npm postinstall hook, without running anything or printing the commands" width="760">
+
 </div>
 
 ## Why
