@@ -207,3 +207,52 @@ def parse_json(content: str) -> dict:
     if not isinstance(result, dict):
         raise ValueError("Expected a JSON object")
     return result
+
+
+def strip_jsonc(content: str) -> str:
+    """Remove // and /* */ comments and trailing commas outside strings (VS Code JSONC)."""
+    out = []
+    i, n = 0, len(content)
+    in_string = False
+    while i < n:
+        char = content[i]
+        if in_string:
+            out.append(char)
+            if char == "\\" and i + 1 < n:
+                out.append(content[i + 1])
+                i += 2
+                continue
+            if char == '"':
+                in_string = False
+            i += 1
+            continue
+        if char == '"':
+            in_string = True
+            out.append(char)
+            i += 1
+        elif content.startswith("//", i):
+            end = content.find("\n", i)
+            i = n if end == -1 else end
+        elif content.startswith("/*", i):
+            end = content.find("*/", i + 2)
+            if end == -1:
+                raise ValueError("Unterminated comment")
+            out.append(" ")
+            i = end + 2
+        elif char in "}]":
+            j = len(out) - 1
+            while j >= 0 and out[j].isspace():
+                j -= 1
+            if j >= 0 and out[j] == ",":
+                del out[j]
+            out.append(char)
+            i += 1
+        else:
+            out.append(char)
+            i += 1
+    return "".join(out)
+
+
+def parse_jsonc(content: str) -> dict:
+    """Parse JSON with comments and trailing commas, keeping duplicate-key rejection."""
+    return parse_json(strip_jsonc(content))

@@ -42,6 +42,11 @@ def parser():
         sub.add_argument("--path", type=Path, default=Path.cwd())
         sub.add_argument("--fail-on", choices=("fail", "warn"), default="fail")
         if command == "audit":
+            sub.add_argument(
+                "--scan-instructions",
+                action="store_true",
+                help="Also read agent instruction files to flag hidden Unicode (text never shown).",
+            )
             continue
         sub.add_argument("--min-free-gb", type=float, default=2)
         modes = sub.add_mutually_exclusive_group()
@@ -91,7 +96,7 @@ def main(argv=None) -> int:
         return 0
     if args.command == "audit":
         try:
-            report = audit(args.path)
+            report = audit(args.path, scan_instructions=args.scan_instructions)
         except (OSError, ValueError):
             print("devflight: Could not audit the selected project root.", file=sys.stderr)
             return 2

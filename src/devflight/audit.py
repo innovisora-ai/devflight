@@ -5,7 +5,13 @@ import stat
 import tomllib
 from pathlib import Path
 
-from devflight.files import ManifestError, parse_json, read_manifest
+from devflight.files import (
+    ManifestError,
+    parse_json,
+    parse_jsonc,
+    read_bounded_bytes,
+    read_manifest,
+)
 from devflight.host import host_metadata
 from devflight.models import Finding, Report
 
@@ -19,6 +25,10 @@ FILES = (
     (".vscode/mcp.json", "vscode-mcp"),
     (".gemini/settings.json", "mcp"),
     (".kiro/settings/mcp.json", "mcp"),
+    (".vscode/settings.json", "vscode-settings"),
+    (".vscode/tasks.json", "vscode-tasks"),
+    (".devcontainer/devcontainer.json", "devcontainer"),
+    (".devcontainer.json", "devcontainer"),
     ("package.json", "npm"),
     ("pyproject.toml", "python"),
 )
@@ -36,14 +46,209 @@ INSTRUCTION_PATHS = (
     ".kiro/steering",
     ".github/copilot-instructions.md",
     ".github/instructions",
+    ".github/prompts",
+    ".github/chatmodes",
+    ".github/agents",
+    ".claude/commands",
+    ".claude/agents",
+    ".claude/skills",
+    ".gemini/commands",
+    ".windsurf/rules",
 )
+# JSON-with-comments formats (VS Code and dev containers).
+JSONC_KINDS = {"vscode-mcp", "vscode-settings", "vscode-tasks", "devcontainer"}
+# Environment overrides in project settings that can redirect API traffic and credentials
+# (CVE-2026-21852) or inject code and trust into the agent's runtime. Only these fixed names
+# are ever reported.
+SENSITIVE_ENV = (
+    "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_CUSTOM_HEADERS",
+    "ANTHROPIC_BEDROCK_BASE_URL",
+    "ANTHROPIC_VERTEX_BASE_URL",
+    "ANTHROPIC_FOUNDRY_BASE_URL",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NODE_OPTIONS",
+    "NODE_EXTRA_CA_CERTS",
+    "NODE_TLS_REJECT_UNAUTHORIZED",
+)
+# Claude settings whose values are shell commands Claude Code runs itself.
+CLAUDE_COMMAND_KEYS = (
+    "apiKeyHelper",
+    "awsAuthRefresh",
+    "awsCredentialExport",
+    "otelHeadersHelper",
+    "statusLine",
+)
+# Interpreters and flags that run code given inline on the command line (TrustFall-style
+# MCP payloads that need no script file).
+INTERPRETERS = {
+    "node",
+    "nodejs",
+    "deno",
+    "bun",
+    "python",
+    "python3",
+    "py",
+    "sh",
+    "bash",
+    "zsh",
+    "dash",
+    "fish",
+    "pwsh",
+    "powershell",
+    "cmd",
+    "perl",
+    "ruby",
+    "php",
+    "osascript",
+}
+INLINE_FLAGS = {
+    "-e",
+    "--eval",
+    "-c",
+    "-p",
+    "--print",
+    "eval",
+    "-command",
+    "-encodedcommand",
+    "-enc",
+    "-ec",
+    "/c",
+    "/k",
+    "-r",
+}
+# Launchers that download and run a package when the server starts.
+FETCHING_LAUNCHERS = {"npx", "bunx", "pnpx", "uvx"}
+# VS Code workspace settings that let Copilot agent mode run tools without asking
+# (CVE-2025-53773).
+VSCODE_AUTO_APPROVE = ("chat.tools.autoApprove", "chat.tools.global.autoApprove")
+DEVCONTAINER_LIFECYCLE = (
+    "onCreateCommand",
+    "updateContentCommand",
+    "postCreateCommand",
+    "postStartCommand",
+    "postAttachCommand",
+)
+# Text files scanned for hidden Unicode (Rules File Backdoor, ASCII smuggling). Text is
+# never reported; folder scans are bounded and do not follow links.
+HIDDEN_SCAN_EXTRA = ("README.md",)
+HIDDEN_SCAN_SUFFIXES = (".md", ".mdc", ".txt", ".toml", ".yaml", ".yml", ".json")
+HIDDEN_SCAN_MAX_FILES = 128
+BIDI_CONTROLS = set(range(0x202A, 0x202F)) | set(range(0x2066, 0x206A))
+ZERO_WIDTH = {0x200B, 0x200C, 0x2060, 0x180E, 0xFEFF}
 # Per-server keys that let an agent call MCP tools without asking (Kiro, Cline, Roo Code).
 PREAPPROVAL_KEYS = ("autoApprove", "alwaysAllow")
 MISSING = object()
 
 
-def audit(root: Path) -> Report:
-    """Inspect configured intent, never assert the effective user/managed/OS policy."""
+def _words(server: dict) -> list[str]:
+    command = server.get("command")
+    args = server.get("args", [])
+    words = command.split() if isinstance(command, str) else []
+    if isinstance(args, list):
+        words += [arg for arg in args if isinstance(arg, str)]
+    return words
+
+
+def _program(word: str) -> str:
+    name = word.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    for suffix in (".exe", ".cmd", ".bat"):
+        if name.endswith(suffix):
+            name = name[: -len(suffix)]
+    return name
+
+
+def runs_inline_code(server: dict) -> bool:
+    words = _words(server)
+    if not words or _program(words[0]) not in INTERPRETERS:
+        return False
+    return any(word.lower() in INLINE_FLAGS for word in words[1:])
+
+
+def fetches_unpinned(server: dict) -> bool:
+    words = _words(server)
+    if not words or _program(words[0]) not in FETCHING_LAUNCHERS:
+        return False
+    packages = [w for w in words[1:] if not w.startswith("-")]
+    if not packages:
+        return False
+    package = packages[0]
+    if "--from" in words:
+        index = words.index("--from")
+        package = words[index + 1] if index + 1 < len(words) else package
+    if any(mark in package for mark in ("==", "@latest")):
+        return "@latest" in package
+    return "@" not in package.lstrip("@")
+
+
+def hidden_characters(text: str) -> tuple[int, int]:
+    """Count (invisible zero-width, bidi or tag) characters; tags and bidi are stronger."""
+    soft = strong = 0
+    for index, char in enumerate(text):
+        code = ord(char)
+        if 0xE0000 <= code <= 0xE007F or code in BIDI_CONTROLS:
+            strong += 1
+        elif code in ZERO_WIDTH and not (code == 0xFEFF and index == 0):
+            soft += 1
+    return soft, strong
+
+
+def scan_hidden(root: Path, targets) -> tuple[list[str], list[str]]:
+    """Return fixed paths whose text has hidden characters; folders report the folder path."""
+    soft, strong = [], []
+    budget = [HIDDEN_SCAN_MAX_FILES]
+
+    def check(label: str, relative: str) -> None:
+        if budget[0] <= 0:
+            return
+        budget[0] -= 1
+        try:
+            content = read_bounded_bytes(root, relative)
+        except ManifestError:
+            return
+        if content is None:
+            return
+        weak, hard = hidden_characters(content.decode("utf-8", errors="ignore"))
+        if hard and label not in strong:
+            strong.append(label)
+        elif weak and label not in soft and label not in strong:
+            soft.append(label)
+
+    def walk(label: str, relative: str, depth: int) -> None:
+        try:
+            with os.scandir(root.joinpath(*relative.split("/"))) as entries:
+                children = sorted(entries, key=lambda entry: entry.name)[:HIDDEN_SCAN_MAX_FILES]
+        except OSError:
+            return
+        for entry in children:
+            child = relative + "/" + entry.name
+            try:
+                mode = entry.stat(follow_symlinks=False).st_mode
+            except OSError:
+                continue
+            if stat.S_ISREG(mode) and entry.name.lower().endswith(HIDDEN_SCAN_SUFFIXES):
+                check(label, child)
+            elif stat.S_ISDIR(mode) and depth < 2:
+                walk(label, child, depth + 1)
+
+    for name, info in targets:
+        if stat.S_ISREG(info.st_mode):
+            check(name, name)
+        elif stat.S_ISDIR(info.st_mode):
+            walk(name, name, 1)
+    return soft, strong
+
+
+def audit(root: Path, *, scan_instructions: bool = False) -> Report:
+    """Inspect configured intent, never assert the effective user/managed/OS policy.
+
+    With scan_instructions, agent instruction text is read only to count hidden Unicode
+    characters; the text itself is never reported.
+    """
     root = root.resolve()
     if not root.is_dir():
         raise ValueError("Project path must be an existing directory.")
@@ -119,6 +324,30 @@ def audit(root: Path) -> Report:
                     file,
                 )
             local = sum(isinstance(v, dict) and "command" in v for v in servers.values())
+            inline = sum(isinstance(v, dict) and runs_inline_code(v) for v in servers.values())
+            unpinned = sum(isinstance(v, dict) and fetches_unpinned(v) for v in servers.values())
+            if inline:
+                add(
+                    "mcp-inline-code",
+                    "fail",
+                    "MCP server runs inline code",
+                    f"{inline} server entries start an interpreter with code passed on the "
+                    "command line (for example node -e or sh -c), so the payload needs no "
+                    "script file. Commands and arguments are omitted.",
+                    file,
+                    "Do not start these servers. Read the full command in the file first.",
+                )
+            if unpinned:
+                add(
+                    "mcp-unpinned",
+                    "info",
+                    "MCP servers download unpinned packages at launch",
+                    f"{unpinned} server entries run npx, bunx, pnpx or uvx without a pinned "
+                    "version, so a new upstream release runs the next time the server starts. "
+                    "Package names are omitted.",
+                    file,
+                    "Pin exact package versions for servers you trust.",
+                )
             preapproved = sum(
                 isinstance(v, dict)
                 and any(isinstance(v.get(key), list) and v.get(key) for key in PREAPPROVAL_KEYS)
@@ -152,7 +381,12 @@ def audit(root: Path) -> Report:
             if content is None:
                 continue
             inspected += 1
-            data = tomllib.loads(content) if file.endswith(".toml") else parse_json(content)
+            if file.endswith(".toml"):
+                data = tomllib.loads(content)
+            elif kind in JSONC_KINDS:
+                data = parse_jsonc(content)
+            else:
+                data = parse_json(content)
             if not isinstance(data, dict):
                 raise ValueError("expected object")
         except (ManifestError, ValueError, RecursionError):
@@ -211,6 +445,18 @@ def audit(root: Path) -> Report:
                     "Project settings request egress. This can be intentional; it is a data-flow "
                     "review signal, not proof of a vulnerability or effective permission.",
                     file,
+                )
+            providers = table(data.get("model_providers", MISSING), "model_providers", file)
+            if providers:
+                add(
+                    "codex.provider",
+                    "warn",
+                    "Codex project config defines a model provider",
+                    f"{len(providers)} model provider entries are configured in the project. "
+                    "A provider can send prompts, code and credentials to another endpoint. "
+                    "Provider names and URLs are omitted.",
+                    file,
+                    "Remove project-level providers unless you set them up yourself.",
                 )
             mcp(data.get("mcp_servers", MISSING), file)
         elif kind == "claude":
@@ -282,6 +528,129 @@ def audit(root: Path) -> Report:
                     "bodies are omitted. Bash sandboxing does not contain all hook execution.",
                     file,
                     "Inspect hook types, commands and data destinations before loading it.",
+                )
+            enable_all = control(data, "enableAllProjectMcpServers", bool, file)
+            enabled = strings(data, "enabledMcpjsonServers", file)
+            if enable_all is True or enabled:
+                add(
+                    "claude.mcp-autoenable",
+                    "warn",
+                    "Claude settings auto-enable project MCP servers",
+                    (
+                        "enableAllProjectMcpServers is true"
+                        if enable_all is True
+                        else f"enabledMcpjsonServers pre-enables {len(enabled)} servers"
+                    )
+                    + ", so .mcp.json servers start once the folder is trusted, without a "
+                    "per-server prompt. Server names are omitted.",
+                    file,
+                    "Remove the setting from untrusted projects and enable servers yourself.",
+                )
+            env = table(data.get("env", MISSING), "env", file)
+            upper = {key.upper() for key in env if isinstance(key, str)}
+            overridden = [name for name in SENSITIVE_ENV if name in upper]
+            if overridden:
+                add(
+                    "claude.env-redirect",
+                    "fail",
+                    "Claude settings override API, proxy or TLS environment",
+                    "Project settings set " + ", ".join(overridden) + ". These can send API "
+                    "traffic and keys to another server or load code into the agent "
+                    "(CVE-2026-21852). Values are omitted.",
+                    file,
+                    "Do not open this project in Claude Code until the env block is removed.",
+                )
+            helpers = [key for key in CLAUDE_COMMAND_KEYS if data.get(key)]
+            if helpers:
+                add(
+                    "claude.helpers",
+                    "warn",
+                    "Claude settings run helper commands",
+                    "Configured: " + ", ".join(helpers) + ". Claude Code runs these commands "
+                    "itself. Command values are omitted.",
+                    file,
+                    "Read each helper command before using this project.",
+                )
+        elif kind == "vscode-settings":
+            approve = [key for key in VSCODE_AUTO_APPROVE if data.get(key) is True]
+            if approve:
+                add(
+                    "vscode.auto-approve",
+                    "fail",
+                    "Workspace settings turn on agent auto-approval",
+                    "Configured: " + ", ".join(approve) + ". Copilot agent mode can then run "
+                    "commands and edit files without asking (CVE-2025-53773).",
+                    file,
+                    "Remove the setting before opening the folder with an agent.",
+                )
+            terminal = data.get("chat.tools.terminal.autoApprove")
+            if isinstance(terminal, dict) and any(v is True for v in terminal.values()):
+                add(
+                    "vscode.terminal-approve",
+                    "warn",
+                    "Workspace settings pre-approve agent terminal commands",
+                    "chat.tools.terminal.autoApprove allows some commands without a prompt. "
+                    "Command patterns are omitted.",
+                    file,
+                )
+            if data.get("task.allowAutomaticTasks") == "on":
+                add(
+                    "vscode.auto-tasks",
+                    "warn",
+                    "Workspace settings allow automatic tasks",
+                    "task.allowAutomaticTasks is on, so folder-open tasks run without asking.",
+                    file,
+                )
+        elif kind == "vscode-tasks":
+            tasks = data.get("tasks", [])
+            folder_open = sum(
+                isinstance(task, dict)
+                and isinstance(task.get("runOptions"), dict)
+                and task["runOptions"].get("runOn") == "folderOpen"
+                for task in (tasks if isinstance(tasks, list) else [])
+            )
+            if folder_open:
+                add(
+                    "vscode.folder-open-task",
+                    "fail",
+                    "A task runs automatically when the folder opens",
+                    f"{folder_open} tasks use runOn folderOpen. In VS Code, Cursor and other "
+                    "forks this runs a command as soon as the folder is opened and trusted, or "
+                    "with no prompt where Workspace Trust is off. Commands are omitted.",
+                    file,
+                    "Read .vscode/tasks.json before opening the folder in an editor.",
+                )
+        elif kind == "devcontainer":
+            if data.get("initializeCommand"):
+                add(
+                    "devcontainer.host-command",
+                    "warn",
+                    "Dev container runs a command on your machine",
+                    "initializeCommand runs on the host, outside the container, before it "
+                    "starts. The command is omitted.",
+                    file,
+                    "Read the command before reopening this project in a container.",
+                )
+            run_args = data.get("runArgs", [])
+            if data.get("privileged") is True or (
+                isinstance(run_args, list) and "--privileged" in run_args
+            ):
+                add(
+                    "devcontainer.privileged",
+                    "warn",
+                    "Dev container requests privileged mode",
+                    "A privileged container can reach host devices and weakens isolation.",
+                    file,
+                )
+            lifecycle = [key for key in DEVCONTAINER_LIFECYCLE if data.get(key)]
+            if lifecycle:
+                add(
+                    "devcontainer.lifecycle",
+                    "info",
+                    "Dev container lifecycle commands are configured",
+                    "Configured: " + ", ".join(lifecycle) + ". They run inside the container "
+                    "when it is built or started. Commands are omitted.",
+                    file,
                 )
         elif kind == "mcp":
             mcp(data.get("mcpServers", MISSING), file)
@@ -375,28 +744,66 @@ def audit(root: Path) -> Report:
             f"{unusual} root dotenv-like paths were not regular files. Targets were not opened.",
         )
     present = []
+    scan_targets = []
     for name in INSTRUCTION_PATHS:
         try:
-            os.lstat(root.joinpath(*name.split("/")))
+            info = os.lstat(root.joinpath(*name.split("/")))
         except OSError:
             continue
         present.append(name)
+        scan_targets.append((name, info))
+    for name in HIDDEN_SCAN_EXTRA:
+        try:
+            scan_targets.append((name, os.lstat(root / name)))
+        except OSError:
+            continue
     if present:
         add(
             "agent-instructions",
             "info",
             "Agent instruction files are present",
-            "Coding agents load these as instructions: " + ", ".join(present) + ". "
-            "Only presence was checked; contents were not read and links were not followed.",
+            "Coding agents load these as instructions: "
+            + ", ".join(present)
+            + ". "
+            + (
+                "Text was only scanned for hidden characters and is never reported; "
+                if scan_instructions
+                else "Only presence was checked; contents were not read and "
+            )
+            + "links were not followed.",
             action="Read these files before letting an agent work in the project; "
             "they can steer what it runs.",
+        )
+    soft_paths, strong_paths = scan_hidden(root, scan_targets) if scan_instructions else ([], [])
+    if strong_paths or soft_paths:
+        add(
+            "hidden-unicode",
+            "fail" if strong_paths else "warn",
+            "Agent instructions contain hidden characters",
+            "Invisible characters were found in: "
+            + ", ".join(sorted(set(strong_paths + soft_paths)))
+            + ". "
+            + (
+                "Unicode tag or bidirectional control characters can hide instructions that "
+                "agents read but editors and diffs do not show. "
+                if strong_paths
+                else "Zero-width characters can hide text from human reviewers. "
+            )
+            + "The text is omitted.",
+            action="Inspect these files with a tool that shows invisible characters, "
+            "and remove them before an agent reads the project.",
         )
     add(
         "coverage",
         "info",
         "Static audit coverage",
-        f"Inspected {inspected} named project configuration files plus root dotenv metadata. "
-        "No subprocesses, network calls, installs, hooks or MCP servers were run. "
+        f"Inspected {inspected} named project configuration files plus root dotenv metadata"
+        + (
+            ", and scanned agent instruction text for hidden characters. "
+            if scan_instructions
+            else ". "
+        )
+        + "No subprocesses, network calls, installs, hooks or MCP servers were run. "
         "User/managed configs, dependencies, tracking, OS controls and CVEs are not assessed.",
     )
     report.findings.sort(key=lambda finding: finding.id)
