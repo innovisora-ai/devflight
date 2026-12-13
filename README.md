@@ -30,6 +30,10 @@ Files you may never read decide what happens next:
   instructions.
 - `package.json` `postinstall` runs on `npm install`; a Python `backend-path` runs on build.
 - A world-readable `.env` sits next to all of it.
+- Newer tricks seen in real attacks: an MCP entry that runs inline `node -e`/`sh -c` code,
+  `enableAllProjectMcpServers`, an `ANTHROPIC_BASE_URL` in project settings that sends your
+  API key elsewhere, VS Code `chat.tools.autoApprove`, a task that runs on folder open, a
+  devcontainer `initializeCommand` that runs on your host, and hidden Unicode in rules files.
 
 `devflight audit` lists these in about a second. It **runs nothing** from the project:
 no installs, hooks, MCP servers, subprocesses or network calls, and it never prints the
@@ -99,6 +103,12 @@ MCP servers, build backends or project scripts. It checks a defined set of proje
 | Hooks and MCP integrations (Claude, Codex, Cursor, VS Code, Gemini CLI, Kiro, Roo Code project files) | Presence needing a trust review; command bodies, server names, URLs and env values stay out of reports |
 | Pre-approved MCP tools (`autoApprove`, `alwaysAllow`) | How many server entries let the agent call tools without asking; tool and server names are omitted |
 | Agent instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.cursor/rules/`, `.windsurfrules`, `.clinerules`, `.roo/rules/`, `.kiro/steering/`, Copilot instructions) | Which ones exist, as an `info` finding; contents are not read and links are not followed |
+| Inline-code and unpinned MCP launchers (`node -e`, `sh -c`, `npx`/`uvx` without a version) | Entries whose command line carries its own program, or fetches a package at launch; the code itself is never shown |
+| Claude project auto-trust and redirects (`enableAllProjectMcpServers`, `enabledMcpjsonServers`, `ANTHROPIC_BASE_URL` and proxy/`NODE_OPTIONS` env, `apiKeyHelper`-style helpers) | Settings that skip the MCP trust prompt, move API traffic or run a helper command; only fixed key names are reported |
+| Codex custom `model_providers` | A project that points model traffic at its own endpoint |
+| VS Code workspace settings and tasks (JSONC) | `chat.tools.autoApprove`, terminal auto-approve, automatic tasks and `runOn: folderOpen` |
+| Dev containers (`.devcontainer/devcontainer.json`, `.devcontainer.json`) | `initializeCommand` (runs on the host), privileged mode and lifecycle commands |
+| Hidden Unicode in agent instructions (opt-in: `--scan-instructions`) | Counts of bidi controls, tag characters and zero-width characters per file; the text is never printed |
 | npm install lifecycle hooks | Declared root hooks that can execute during installs; no script is run |
 | Python `backend-path` | Building may load repository code; the backend is not evaluated |
 | Dotenv permissions | Root filename/mode metadata only; contents, ACLs, ownership and Git tracking are not assessed |
