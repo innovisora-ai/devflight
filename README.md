@@ -107,7 +107,7 @@ MCP servers, build backends or project scripts. It checks a defined set of proje
 | Claude project auto-trust and redirects (`enableAllProjectMcpServers`, `enabledMcpjsonServers`, `ANTHROPIC_BASE_URL` and proxy/`NODE_OPTIONS` env, `apiKeyHelper`-style helpers) | Settings that skip the MCP trust prompt, move API traffic or run a helper command; only fixed key names are reported |
 | Codex custom `model_providers` | A project that points model traffic at its own endpoint |
 | VS Code workspace settings and tasks (JSONC) | `chat.tools.autoApprove`, terminal auto-approve, automatic tasks and `runOn: folderOpen` |
-| Dev containers (`.devcontainer/devcontainer.json`, `.devcontainer.json`) | `initializeCommand` (runs on the host), privileged/host-sharing options and lifecycle commands |
+| Dev containers (`.devcontainer/devcontainer.json`, `.devcontainer.json`) | `initializeCommand` (runs on the host), privileged mode and lifecycle commands |
 | Hidden Unicode in agent instructions (opt-in: `--scan-instructions`) | Counts of bidi controls, tag characters and zero-width characters per file; the text is never printed |
 | npm install lifecycle hooks | Declared root hooks that can execute during installs; no script is run |
 | Python `backend-path` | Building may load repository code; the backend is not evaluated |

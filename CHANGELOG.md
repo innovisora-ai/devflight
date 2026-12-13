@@ -15,7 +15,7 @@
   - VS Code `.vscode/settings.json` and `.vscode/tasks.json` (JSONC): `chat.tools.autoApprove`
     fails (CVE-2025-53773), terminal auto-approve and automatic tasks warn, a task that runs on
     folder open fails.
-  - Dev containers: `initializeCommand` and privileged/host-sharing options warn; lifecycle
+  - Dev containers: `initializeCommand` and privileged mode warn; lifecycle
     commands are listed as info.
   - More agent instruction locations (`.github/prompts`, `.github/agents`, `.claude/commands`,
     `.claude/agents`, `.claude/skills`, `.gemini/commands`, `.windsurf/rules` and others).
