@@ -4,6 +4,24 @@
 
 - Audit Roo Code project MCP configuration (`.roo/mcp.json`) without reporting
   server names, commands or environment values.
+- New checks for attacks reported in 2025-2026 against AI coding agents:
+  - MCP entries that run inline code (`node -e`, `python -c`, `sh -c` and similar) fail;
+    `npx`/`bunx`/`pnpx`/`uvx` launchers without a pinned version are reported as info.
+  - Claude project settings: `enableAllProjectMcpServers` / `enabledMcpjsonServers` warn;
+    `ANTHROPIC_BASE_URL`, API key/token, proxy, `NODE_OPTIONS` and TLS env overrides fail
+    (CVE-2026-21852); `apiKeyHelper`, `awsAuthRefresh`, `otelHeadersHelper` and `statusLine`
+    commands warn.
+  - Codex `model_providers` in project config warns.
+  - VS Code `.vscode/settings.json` and `.vscode/tasks.json` (JSONC): `chat.tools.autoApprove`
+    fails (CVE-2025-53773), terminal auto-approve and automatic tasks warn, a task that runs on
+    folder open fails.
+  - Dev containers: `initializeCommand` and privileged/host-sharing options warn; lifecycle
+    commands are listed as info.
+  - More agent instruction locations (`.github/prompts`, `.github/agents`, `.claude/commands`,
+    `.claude/agents`, `.claude/skills`, `.gemini/commands`, `.windsurf/rules` and others).
+- `devflight audit --scan-instructions` reads agent instruction files (bounded) and flags hidden
+  bidi controls and tag characters (fail) or zero-width characters (warn), as in the "Rules File
+  Backdoor" attack. Off by default so the default audit still never opens those files.
 
 ## 0.3.1 — December 12, 2026
 
