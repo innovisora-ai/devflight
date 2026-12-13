@@ -91,6 +91,13 @@ def render(report: Report, *, format="text", plan=False, advice=None, ai_error=N
                 )
     if ai_error:
         lines += ["", "AI advice unavailable: " + esc(ai_error)]
+    if not md and report.scope != "fictional-demo":
+        review = counts["fail"] + counts["warn"] + counts["unknown"]
+        lines.append(
+            f"Holding short: {review} finding{'s' if review != 1 else ''} to review before takeoff."
+            if review
+            else "Cleared for takeoff: nothing to review in the files checked."
+        )
     lines += [
         "",
         "This is a scoped assessment, not proof that a system is secure or current. "

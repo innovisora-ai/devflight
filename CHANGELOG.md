@@ -22,6 +22,11 @@
 - `devflight audit --scan-instructions` reads agent instruction files (bounded) and flags hidden
   bidi controls and tag characters (fail) or zero-width characters (warn), as in the "Rules File
   Backdoor" attack. Off by default so the default audit still never opens those files.
+- `devflight rules` lists every audit check with what it looks for, why it matters and the CVE
+  or write-up behind it, as text, Markdown or JSON.
+- Text reports end with a one-line verdict: "Cleared for takeoff" or "Holding short: N findings
+  to review before takeoff". JSON, Markdown and SARIF output are unchanged.
+- Air traffic control is listening, for people who read the source.
 
 ## 0.3.1 — December 12, 2026
 
