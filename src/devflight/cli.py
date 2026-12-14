@@ -10,6 +10,8 @@ from devflight import __version__
 from devflight.advisor import MODEL, AdvisorError, advise, ai_payload
 from devflight.audit import audit
 from devflight.demo import demo_report
+from devflight.diff import ReportError, compare, load, render_diff
+from devflight.diff import exit_code as diff_exit_code
 from devflight.gate import GateError
 from devflight.git_gate import failure, inspect_change
 from devflight.render import render
@@ -24,7 +26,7 @@ def parser():
     )
     root.add_argument("--version", action="version", version=__version__)
     commands = root.add_subparsers(
-        dest="command", required=True, metavar="{gate,check,plan,demo,audit,rules}"
+        dest="command", required=True, metavar="{gate,check,plan,demo,audit,diff,rules}"
     )
     gate = commands.add_parser("gate", help="Review an explicit committed Git change.")
     gate.add_argument("--path", type=Path, default=Path.cwd())
@@ -34,11 +36,18 @@ def parser():
     gate.add_argument("--draft", action="store_true", help="Print an unapproved JSON review draft.")
     rules = commands.add_parser("rules", help="List every audit check and the threat it answers.")
     rules.add_argument("--format", choices=("text", "json", "markdown"), default="text")
+    diff = commands.add_parser(
+        "diff", help="Compare two saved audit JSON reports, such as a PR's base and head."
+    )
+    diff.add_argument("--base", type=Path, required=True, help="Base report (audit --format json).")
+    diff.add_argument("--head", type=Path, required=True, help="Head report (audit --format json).")
+    diff.add_argument("--format", choices=("text", "json", "markdown"), default="text")
+    diff.add_argument("--fail-on", choices=("fail", "warn"), default="fail")
     commands.add_parser("tower")
     for command in ("check", "plan", "demo", "audit"):
         sub = commands.add_parser(command)
         formats = (
-            ("text", "json", "markdown", "sarif")
+            ("text", "json", "markdown", "sarif", "badge", "boarding-pass")
             if command in {"check", "audit"}
             else ("text", "json", "markdown")
         )
@@ -101,6 +110,14 @@ def main(argv=None) -> int:
     if args.command == "rules":
         print(render_rules(args.format))
         return 0
+    if args.command == "diff":
+        try:
+            changes = compare(load(args.base), load(args.head))
+        except ReportError as error:
+            print(f"devflight: {error}.", file=sys.stderr)
+            return 2
+        print(render_diff(changes, args.format))
+        return diff_exit_code(changes, args.fail_on)
     if args.command == "tower":
         print(tower())
         return 0

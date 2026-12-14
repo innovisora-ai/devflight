@@ -1,0 +1,42 @@
+# Copy to .github/workflows/devflight-badge.yml to show a live Devflight badge in your README.
+# On each push to main it audits the checkout and commits devflight-badge.json to a separate
+# "devflight-badge" branch. Devflight reads files only; this workflow's one write is that branch.
+#
+# README badge (replace OWNER/REPO):
+# ![devflight](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/OWNER/REPO/devflight-badge/devflight-badge.json)
+name: Devflight badge
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  badge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # badge-file needs Devflight 0.4.0 or later. Pin the full commit SHA you reviewed.
+      - uses: innovisora-ai/devflight@v0.4.0
+        with:
+          upload-sarif: 'false'
+          badge-file: ${{ runner.temp }}/devflight-badge.json
+        continue-on-error: true
+      - name: Publish the badge JSON to the devflight-badge branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BADGE: ${{ runner.temp }}/devflight-badge.json
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          cd "$dir"
+          git init -q -b devflight-badge
+          cp "$BADGE" devflight-badge.json
+          git add devflight-badge.json
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "Update devflight badge"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" \
+              devflight-badge

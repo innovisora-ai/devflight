@@ -6,6 +6,7 @@ import unicodedata
 
 from devflight.models import Report
 from devflight.sarif import render_sarif
+from devflight.share import render_badge, render_boarding_pass
 
 
 def clean(value: str) -> str:
@@ -27,6 +28,10 @@ def inert_markdown(value: str) -> str:
 def render(report: Report, *, format="text", plan=False, advice=None, ai_error=None) -> str:
     if format == "sarif":
         return render_sarif(report)
+    if format == "badge":
+        return render_badge(report)
+    if format == "boarding-pass":
+        return render_boarding_pass(report)
     if format == "json":
         data = report.to_dict()
         if advice:

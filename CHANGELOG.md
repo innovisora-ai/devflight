@@ -2,8 +2,24 @@
 
 ## Unreleased
 
-- Audit Roo Code project MCP configuration (`.roo/mcp.json`) without reporting
-  server names, commands or environment values.
+## 0.4.0 — December 14, 2026
+
+- `devflight diff --base base.json --head head.json` compares two saved audits, such as a pull
+  request's base and head, and lists new, worse, changed and resolved findings as text,
+  Markdown or JSON. Exit code `1` when the head adds a failing finding. Ships with
+  `examples/workflows/devflight-pr-diff.yml`.
+- `--format badge` prints shields.io endpoint JSON ("cleared for takeoff" or "N to review").
+  The GitHub Action takes a new `badge-file` input, and
+  `examples/workflows/devflight-badge.yml` publishes a live README badge.
+- `--format boarding-pass` prints a shareable ASCII card with counts and status only.
+- Audit opencode configuration (`opencode.json`, `opencode.jsonc`, `.opencode/`): MCP servers
+  get the same value-free checks as `.mcp.json`, plugins warn, `.opencode/skills` is listed as
+  an instruction location.
+- Claude hook findings now name the hook events from a fixed list and call out
+  `SessionStart` hooks, which run before any prompt.
+- Root entries named like agent config with a trailing dot or space (for example
+  `.vscode.`) warn without being opened, since some Windows tools treat them as the real
+  folder (CVE-2026-103572).
 - New checks for attacks reported in 2025-2026 against AI coding agents:
   - MCP entries that run inline code (`node -e`, `python -c`, `sh -c` and similar) fail;
     `npx`/`bunx`/`pnpx`/`uvx` launchers without a pinned version are reported as info.
@@ -32,6 +48,8 @@
 
 First release published to PyPI as `devflight`.
 
+- Audit Roo Code project MCP configuration (`.roo/mcp.json`) without reporting
+  server names, commands or environment values.
 - Audit project MCP configuration for Cursor (`.cursor/mcp.json`), VS Code (`.vscode/mcp.json`,
   `servers` or `mcpServers`) and Gemini CLI (`.gemini/settings.json`), with the same
   value-free reporting as `.mcp.json`.

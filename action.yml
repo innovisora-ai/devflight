@@ -26,6 +26,12 @@ inputs:
     description: Where to write the SARIF report.
     required: false
     default: devflight.sarif
+  badge-file:
+    description: >-
+      Optional path for a shields.io endpoint badge JSON ("cleared for takeoff" or "N to
+      review"). Empty means no badge file.
+    required: false
+    default: ''
   category:
     description: Code scanning category for the uploaded report.
     required: false
@@ -42,6 +48,9 @@ outputs:
   sarif-file:
     description: Path of the SARIF report.
     value: ${{ inputs.sarif-file }}
+  badge-file:
+    description: Path of the badge JSON, when badge-file was set.
+    value: ${{ inputs.badge-file }}
 
 runs:
   using: composite
@@ -57,12 +66,16 @@ runs:
         AUDIT_PATH: ${{ inputs.path }}
         FAIL_ON: ${{ inputs.fail-on }}
         SARIF_FILE: ${{ inputs.sarif-file }}
+        BADGE_FILE: ${{ inputs.badge-file }}
       run: |
         set +e
         run_devflight() { uv tool run --from "$DEVFLIGHT_SOURCE" devflight "$@"; }
         run_devflight audit --path "$AUDIT_PATH" --format markdown >> "$GITHUB_STEP_SUMMARY"
         run_devflight audit --path "$AUDIT_PATH" --format sarif --fail-on "$FAIL_ON" > "$SARIF_FILE"
         code=$?
+        if [ -n "$BADGE_FILE" ]; then
+          run_devflight audit --path "$AUDIT_PATH" --format badge > "$BADGE_FILE"
+        fi
         echo "exit-code=$code" >> "$GITHUB_OUTPUT"
         exit 0
     - name: Upload SARIF to code scanning

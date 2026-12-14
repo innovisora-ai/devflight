@@ -268,6 +268,36 @@ repos:
       - id: devflight-audit
 ```
 
+## Badge, boarding pass and pull request diff (v0.4)
+
+Show the audit in your README with a live badge. `--format badge` prints
+[shields.io endpoint](https://shields.io/badges/endpoint-badge) JSON: green "cleared for takeoff",
+or "N to review". Copy [examples/workflows/devflight-badge.yml](examples/workflows/devflight-badge.yml)
+to publish it from CI, then add:
+
+```markdown
+![devflight](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/OWNER/REPO/devflight-badge/devflight-badge.json)
+```
+
+`--format boarding-pass` prints a small card you can paste into an issue or a post. Like every
+other format it shows counts and status only, never paths or values:
+
+```sh
+devflight audit --format boarding-pass
+```
+
+`devflight diff` compares two saved JSON audits, such as a pull request's base and head, and
+lists what the change adds, makes worse or resolves. It exits `1` when the head adds a failing
+finding (`--fail-on warn` is stricter) and `2` on a report it can't read.
+[examples/workflows/devflight-pr-diff.yml](examples/workflows/devflight-pr-diff.yml) runs it on
+every pull request without installing or running anything from the pull request:
+
+```sh
+devflight audit --path base --format json > base.json
+devflight audit --path head --format json > head.json
+devflight diff --base base.json --head head.json --format markdown
+```
+
 ## Security review gate for changes (v0.3)
 
 **Devflight 0.3** adds a language-agnostic gate. It routes changed files to
