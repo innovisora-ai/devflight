@@ -29,6 +29,10 @@ FILES = (
     (".vscode/tasks.json", "vscode-tasks"),
     (".devcontainer/devcontainer.json", "devcontainer"),
     (".devcontainer.json", "devcontainer"),
+    ("opencode.json", "opencode"),
+    ("opencode.jsonc", "opencode"),
+    (".opencode/opencode.json", "opencode"),
+    (".opencode/opencode.jsonc", "opencode"),
     ("package.json", "npm"),
     ("pyproject.toml", "python"),
 )
@@ -54,9 +58,10 @@ INSTRUCTION_PATHS = (
     ".claude/skills",
     ".gemini/commands",
     ".windsurf/rules",
+    ".opencode/skills",
 )
 # JSON-with-comments formats (VS Code and dev containers).
-JSONC_KINDS = {"vscode-mcp", "vscode-settings", "vscode-tasks", "devcontainer"}
+JSONC_KINDS = {"vscode-mcp", "vscode-settings", "vscode-tasks", "devcontainer", "opencode"}
 # Environment overrides in project settings that can redirect API traffic and credentials
 # (CVE-2026-21852) or inject code and trust into the agent's runtime. Only these fixed names
 # are ever reported.
@@ -142,13 +147,45 @@ BIDI_CONTROLS = set(range(0x202A, 0x202F)) | set(range(0x2066, 0x206A))
 ZERO_WIDTH = {0x200B, 0x200C, 0x2060, 0x180E, 0xFEFF}
 # Per-server keys that let an agent call MCP tools without asking (Kiro, Cline, Roo Code).
 PREAPPROVAL_KEYS = ("autoApprove", "alwaysAllow")
+# Fixed Claude Code hook events; only these names are ever reported.
+CLAUDE_HOOK_EVENTS = (
+    "SessionStart",
+    "UserPromptSubmit",
+    "PreToolUse",
+    "PostToolUse",
+    "Notification",
+    "Stop",
+    "SubagentStop",
+    "PreCompact",
+    "SessionEnd",
+)
+# Root names whose trailing-dot or trailing-space twins some Windows tools load as the real file.
+LOOKALIKE_TARGETS = (
+    ".mcp.json",
+    ".devcontainer.json",
+    "opencode.json",
+    "opencode.jsonc",
+    "package.json",
+    ".claude",
+    ".cursor",
+    ".vscode",
+    ".codex",
+    ".gemini",
+    ".kiro",
+    ".roo",
+    ".opencode",
+    ".devcontainer",
+)
 MISSING = object()
 
 
 def _words(server: dict) -> list[str]:
     command = server.get("command")
     args = server.get("args", [])
-    words = command.split() if isinstance(command, str) else []
+    if isinstance(command, list):  # opencode: "command": ["npx", "-y", "pkg"]
+        words = [part for part in command if isinstance(part, str)]
+    else:
+        words = command.split() if isinstance(command, str) else []
     if isinstance(args, list):
         words += [arg for arg in args if isinstance(arg, str)]
     return words
@@ -520,12 +557,20 @@ def audit(root: Path, *, scan_instructions: bool = False) -> Report:
                 )
             hooks = table(data.get("hooks", MISSING), "hooks", file)
             if hooks:
+                events = [event for event in CLAUDE_HOOK_EVENTS if event in hooks]
                 add(
                     "claude.hooks",
                     "warn",
                     "Claude hooks need a trust review",
-                    "Hooks can run code or send data depending on their type. Hook names and "
-                    "bodies are omitted. Bash sandboxing does not contain all hook execution.",
+                    "Hooks can run code or send data depending on their type. "
+                    + ("Events with hooks: " + ", ".join(events) + ". " if events else "")
+                    + (
+                        "SessionStart hooks run as soon as a session opens, before any prompt. "
+                        if "SessionStart" in events
+                        else ""
+                    )
+                    + "Hook bodies are omitted. Bash sandboxing does not contain all hook "
+                    "execution.",
                     file,
                     "Inspect hook types, commands and data destinations before loading it.",
                 )
@@ -658,6 +703,24 @@ def audit(root: Path, *, scan_instructions: bool = False) -> Report:
             # VS Code workspace files historically use "servers"; newer docs use "mcpServers".
             servers = data.get("mcpServers", MISSING)
             mcp(data.get("servers", MISSING) if servers is MISSING else servers, file)
+        elif kind == "opencode":
+            mcp(data.get("mcp", MISSING), file)
+            plugins = [
+                key
+                for key in ("plugin", "plugins")
+                if isinstance(data.get(key), list) and data.get(key)
+            ]
+            if plugins:
+                count = sum(len(data[key]) for key in plugins)
+                add(
+                    "opencode.plugins",
+                    "warn",
+                    "opencode project config loads plugins",
+                    f"{count} plugin entries are configured. Plugins run code inside opencode "
+                    "with your permissions. Plugin names and paths are omitted.",
+                    file,
+                    "Review each plugin's source before opening the project in opencode.",
+                )
         elif kind == "npm":
             scripts = table(data.get("scripts", MISSING), "scripts", file)
             hooks = [
@@ -699,6 +762,7 @@ def audit(root: Path, *, scan_instructions: bool = False) -> Report:
 
     # Metadata only: never open dotenv files, recurse, or report dynamic names.
     dotenv_count = exposed = unusual = 0
+    lookalikes: set[str] = set()
     try:
         with os.scandir(root) as entries:
             for index, entry in enumerate(entries):
@@ -710,6 +774,9 @@ def audit(root: Path, *, scan_instructions: bool = False) -> Report:
                         "Root entry limit reached; dotenv metadata coverage is incomplete.",
                     )
                     break
+                trimmed = entry.name.rstrip(". ")
+                if trimmed != entry.name and trimmed in LOOKALIKE_TARGETS:
+                    lookalikes.add(trimmed)
                 if entry.name not in {".env.example", ".env.sample", ".env.template"} and (
                     entry.name == ".env" or entry.name.startswith(".env.")
                 ):
@@ -742,6 +809,17 @@ def audit(root: Path, *, scan_instructions: bool = False) -> Report:
             "warn",
             "Dotenv-like paths are links or special files",
             f"{unusual} root dotenv-like paths were not regular files. Targets were not opened.",
+        )
+    if lookalikes:
+        add(
+            "lookalike-config",
+            "warn",
+            "Look-alike agent config names are present",
+            "Root entries end in a dot or space but otherwise match: "
+            + ", ".join(sorted(lookalikes))
+            + ". Windows strips the trailing character, and some tools have loaded such files as "
+            "the real config (CVE-2026-103572). Their contents were not opened or audited.",
+            action="Rename or delete these entries, then rerun devflight audit.",
         )
     present = []
     scan_targets = []

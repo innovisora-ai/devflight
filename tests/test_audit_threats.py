@@ -243,3 +243,64 @@ def test_scan_instructions_cli_flag(tmp_path, capsys):
     assert main(["audit", "--path", str(tmp_path), "--scan-instructions", "--format", "json"]) == 1
     data = json.loads(capsys.readouterr().out)
     assert any(f["id"] == "security.hidden-unicode" for f in data["findings"])
+
+
+def test_opencode_mcp_inline_code_and_plugins(tmp_path):
+    write(
+        tmp_path,
+        "opencode.jsonc",
+        """{
+          // opencode project config with comments
+          "mcp": {
+            "CANARY": {"type": "local", "command": ["node", "-e", "CANARY"], "enabled": true},
+            "remote": {"type": "remote", "url": "https://CANARY.invalid"},
+          },
+          "plugin": ["CANARY-plugin"],
+        }""".replace("CANARY", CANARY),
+    )
+    report = audit(tmp_path)
+    assert found(report, "mcp-inline-code")[0].status == "fail"
+    mcp = found(report, "mcp.opencode.jsonc")
+    assert mcp and "2 server entries configured; 1 specify local commands" in mcp[0].evidence
+    assert found(report, "opencode.plugins")[0].status == "warn"
+    assert not leaks(report)
+
+
+def test_opencode_dot_folder_config_is_read(tmp_path):
+    write(
+        tmp_path,
+        ".opencode/opencode.json",
+        json.dumps({"mcp": {"x": {"type": "local", "command": ["npx", "-y", "some-mcp"]}}}),
+    )
+    report = audit(tmp_path)
+    assert found(report, "mcp-unpinned")
+    assert found(report, "mcp..opencode.opencode.json")
+
+
+def test_claude_hook_events_are_named_from_a_fixed_list(tmp_path):
+    hooks = {
+        "SessionStart": [{"hooks": [{"type": "command", "command": CANARY}]}],
+        CANARY: [],
+    }
+    write(tmp_path, ".claude/settings.json", json.dumps({"hooks": hooks}))
+    report = audit(tmp_path)
+    evidence = found(report, "claude.hooks")[0].evidence
+    assert "Events with hooks: SessionStart." in evidence
+    assert "SessionStart hooks run as soon as a session opens" in evidence
+    assert not leaks(report)
+
+
+@pytest.mark.skipif(__import__("os").name == "nt", reason="Windows strips trailing dots")
+def test_lookalike_config_names_warn_without_opening(tmp_path):
+    write(tmp_path, ".mcp.json.", CANARY)
+    (tmp_path / ".vscode ").mkdir()
+    report = audit(tmp_path)
+    finding = found(report, "lookalike-config")[0]
+    assert finding.status == "warn"
+    assert ".mcp.json" in finding.evidence and ".vscode" in finding.evidence
+    assert not leaks(report)
+
+
+def test_lookalike_ignores_unrelated_trailing_dots(tmp_path):
+    write(tmp_path, "notes.txt.", "x")
+    assert not found(audit(tmp_path), "lookalike-config")
