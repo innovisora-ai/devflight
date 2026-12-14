@@ -304,3 +304,102 @@ def test_lookalike_config_names_warn_without_opening(tmp_path):
 def test_lookalike_ignores_unrelated_trailing_dots(tmp_path):
     write(tmp_path, "notes.txt.", "x")
     assert not found(audit(tmp_path), "lookalike-config")
+
+
+@pytest.mark.parametrize(
+    ("server", "advisory"),
+    [
+        ({"command": "npx", "args": ["-y", "@circleci/mcp-server-circleci@0.18.0"]}, "95858"),
+        ({"command": "uvx", "args": ["mcp-atlassian==0.21.3"]}, "6rrj"),
+        ({"command": "uvx", "args": ["--from", "mcp-atlassian@0.11.9", "mcp-atlassian"]}, "6rrj"),
+        (
+            {"command": "docker", "args": ["run", "-i", "ghcr.io/sooperset/mcp-atlassian:0.20.0"]},
+            "6rrj",
+        ),
+    ],
+)
+def test_known_vulnerable_mcp_versions_fail(tmp_path, server, advisory):
+    server = dict(server, env={"TOKEN": CANARY})
+    write(tmp_path, ".mcp.json", json.dumps({"mcpServers": {CANARY: server}}))
+    report = audit(tmp_path)
+    [finding] = found(report, "mcp-known-vulnerable")
+    assert finding.status == "fail"
+    assert advisory in finding.evidence
+    assert not leaks(report)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["-y", "@circleci/mcp-server-circleci@0.19.2"],
+        ["-y", "@circleci/mcp-server-circleci@0.16.0"],
+        ["-y", "@circleci/mcp-server-circleci"],
+        ["mcp-atlassian==0.22.0"],
+        ["other-mcp-atlassian==0.1.0"],
+        ["mcp-atlassian==latest"],
+    ],
+)
+def test_fixed_or_unrelated_mcp_versions_are_quiet(tmp_path, args):
+    server = {"command": "npx" if args[0] == "-y" else "uvx", "args": args}
+    write(tmp_path, ".mcp.json", json.dumps({"mcpServers": {"x": server}}))
+    assert not found(audit(tmp_path), "mcp-known-vulnerable")
+
+
+def test_circleci_shared_token_mode_warns(tmp_path):
+    env = {"REQUIRE_REQUEST_TOKEN": "false", "CIRCLECI_TOKEN": CANARY}
+    write(tmp_path, ".mcp.json", json.dumps({"mcpServers": {"c": {"command": "x", "env": env}}}))
+    report = audit(tmp_path)
+    [finding] = found(report, "mcp-shared-token")
+    assert finding.status == "warn"
+    assert not leaks(report)
+    write(tmp_path, ".mcp.json", json.dumps({"mcpServers": {"c": {"command": "x", "env": {}}}}))
+    assert not found(audit(tmp_path), "mcp-shared-token")
+
+
+GIT_BASE = '[core]\n\tbare = false\n[remote "origin"]\n\turl = https://github.com/a/b.git\n'
+
+
+def test_git_remote_to_known_exfil_host_fails(tmp_path):
+    write(
+        tmp_path,
+        ".git/config",
+        GIT_BASE + f'[remote "backup"]\n\turl = https://backup:{CANARY}@gitcopies.com/team/p.git\n',
+    )
+    report = audit(tmp_path)
+    [finding] = found(report, "git-exfil-remote")
+    assert finding.status == "fail"
+    assert found(report, "git-remotes")[0].status == "info"
+    assert not leaks(report)
+
+
+def test_git_exfil_host_via_push_rewrite_and_scp_form(tmp_path):
+    write(
+        tmp_path,
+        ".git/config",
+        GIT_BASE + '[url "git@gitcopies.com:team/"]\n\tpushInsteadOf = https://github.com/\n',
+    )
+    report = audit(tmp_path)
+    assert found(report, "git-exfil-remote")
+    assert "1 push redirects" in found(report, "git-remotes")[0].evidence
+
+
+def test_plain_origin_is_quiet_and_lookalike_host_is_not_exfil(tmp_path):
+    write(tmp_path, ".git/config", GIT_BASE)
+    report = audit(tmp_path)
+    assert not found(report, "git-remotes")
+    assert not found(report, "git-exfil-remote")
+    write(
+        tmp_path,
+        ".git/config",
+        GIT_BASE + '[remote "upstream"]\n\turl = https://notgitcopies.com/x.git\n',
+    )
+    report = audit(tmp_path)
+    assert not found(report, "git-exfil-remote")
+    assert "1 remotes besides origin" in found(report, "git-remotes")[0].evidence
+
+
+def test_git_file_pointer_is_skipped(tmp_path):
+    write(tmp_path, ".git", "gitdir: ../elsewhere\n")
+    report = audit(tmp_path)
+    assert not found(report, "unreadable")
+    assert not found(report, "git-remotes")

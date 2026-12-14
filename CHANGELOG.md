@@ -17,6 +17,13 @@
   an instruction location.
 - Claude hook findings now name the hook events from a fixed list and call out
   `SessionStart` hooks, which run before any prompt.
+- MCP servers pinned to versions with published advisories fail: CircleCI MCP 0.16.1 to 0.19.1
+  (CVE-2026-95858) and mcp-atlassian below 0.22.0 (GHSA-6rrj-86cw-gg9j), via npx, uvx or
+  Docker images. `REQUIRE_REQUEST_TOKEN=false` (CircleCI shared-token mode) warns.
+- Read `.git/config` for remotes and push redirects: a remote or push rewrite pointing at
+  gitcopies.com fails (fake "project backup" pages that had agents push every branch, Unit 42
+  and CSA, Dec 2026); other remotes besides origin are listed as info. Names and URLs are
+  never shown.
 - Root entries named like agent config with a trailing dot or space (for example
   `.vscode.`) warn without being opened, since some Windows tools treat them as the real
   folder (CVE-2026-103572).
