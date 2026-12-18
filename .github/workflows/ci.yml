@@ -49,10 +49,13 @@ jobs:
         uses: ./
         with:
           upload-sarif: 'false'
+          badge-file: ${{ runner.temp }}/devflight-badge.json
       - name: Check the action's outputs
         env:
           CODE: ${{ steps.devflight.outputs.exit-code }}
           SARIF: ${{ steps.devflight.outputs.sarif-file }}
+          BADGE: ${{ steps.devflight.outputs.badge-file }}
         run: |
           test "$CODE" = "0"
           python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['version']=='2.1.0'" "$SARIF"
+          python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['message']=='cleared for takeoff'" "$BADGE"

@@ -1,6 +1,7 @@
 """Static local-development posture checks. No subprocesses or network calls."""
 
 import os
+import re
 import stat
 import tomllib
 from pathlib import Path
@@ -12,6 +13,7 @@ from devflight.files import (
     read_bounded_bytes,
     read_manifest,
 )
+from devflight.gitconfig import parse_gitconfig, summarize
 from devflight.host import host_metadata
 from devflight.models import Finding, Report
 
@@ -29,8 +31,13 @@ FILES = (
     (".vscode/tasks.json", "vscode-tasks"),
     (".devcontainer/devcontainer.json", "devcontainer"),
     (".devcontainer.json", "devcontainer"),
+    ("opencode.json", "opencode"),
+    ("opencode.jsonc", "opencode"),
+    (".opencode/opencode.json", "opencode"),
+    (".opencode/opencode.jsonc", "opencode"),
     ("package.json", "npm"),
     ("pyproject.toml", "python"),
+    (".git/config", "gitconfig"),
 )
 # Files and folders that coding agents load as instructions. Only their presence is
 # checked (no reads, no link following), so reports show these fixed paths and nothing else.
@@ -54,9 +61,10 @@ INSTRUCTION_PATHS = (
     ".claude/skills",
     ".gemini/commands",
     ".windsurf/rules",
+    ".opencode/skills",
 )
 # JSON-with-comments formats (VS Code and dev containers).
-JSONC_KINDS = {"vscode-mcp", "vscode-settings", "vscode-tasks", "devcontainer"}
+JSONC_KINDS = {"vscode-mcp", "vscode-settings", "vscode-tasks", "devcontainer", "opencode"}
 # Environment overrides in project settings that can redirect API traffic and credentials
 # (CVE-2026-21852) or inject code and trust into the agent's runtime. Only these fixed names
 # are ever reported.
@@ -142,13 +150,64 @@ BIDI_CONTROLS = set(range(0x202A, 0x202F)) | set(range(0x2066, 0x206A))
 ZERO_WIDTH = {0x200B, 0x200C, 0x2060, 0x180E, 0xFEFF}
 # Per-server keys that let an agent call MCP tools without asking (Kiro, Cline, Roo Code).
 PREAPPROVAL_KEYS = ("autoApprove", "alwaysAllow")
+# Fixed Claude Code hook events; only these names are ever reported.
+CLAUDE_HOOK_EVENTS = (
+    "SessionStart",
+    "UserPromptSubmit",
+    "PreToolUse",
+    "PostToolUse",
+    "Notification",
+    "Stop",
+    "SubagentStop",
+    "PreCompact",
+    "SessionEnd",
+)
+# Root names whose trailing-dot or trailing-space twins some Windows tools load as the real file.
+LOOKALIKE_TARGETS = (
+    ".mcp.json",
+    ".devcontainer.json",
+    "opencode.json",
+    "opencode.jsonc",
+    "package.json",
+    ".claude",
+    ".cursor",
+    ".vscode",
+    ".codex",
+    ".gemini",
+    ".kiro",
+    ".roo",
+    ".opencode",
+    ".devcontainer",
+)
+# MCP server packages whose pinned versions have published advisories:
+# (package names, docker image names, first affected, first fixed, advisory).
+KNOWN_VULNERABLE_MCP = (
+    (
+        ("@circleci/mcp-server-circleci",),
+        ("circleci/mcp-server-circleci",),
+        (0, 16, 1),
+        (0, 19, 2),
+        "CVE-2026-95858",
+    ),
+    (
+        ("mcp-atlassian",),
+        ("sooperset/mcp-atlassian",),
+        None,
+        (0, 22, 0),
+        "GHSA-6rrj-86cw-gg9j",
+    ),
+)
+VERSION = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 MISSING = object()
 
 
 def _words(server: dict) -> list[str]:
     command = server.get("command")
     args = server.get("args", [])
-    words = command.split() if isinstance(command, str) else []
+    if isinstance(command, list):  # opencode: "command": ["npx", "-y", "pkg"]
+        words = [part for part in command if isinstance(part, str)]
+    else:
+        words = command.split() if isinstance(command, str) else []
     if isinstance(args, list):
         words += [arg for arg in args if isinstance(arg, str)]
     return words
@@ -183,6 +242,49 @@ def fetches_unpinned(server: dict) -> bool:
     if any(mark in package for mark in ("==", "@latest")):
         return "@latest" in package
     return "@" not in package.lstrip("@")
+
+
+def _specs(words: list[str]):
+    """Yield (name, version, is_image) for package or image references with a version."""
+    for word in words:
+        word = word.strip().lower()
+        if "==" in word:
+            name, _, version = word.partition("==")
+            yield name, version, False
+        elif "@" in word[1:] and "://" not in word:
+            name, _, version = word.rpartition("@")
+            yield name, version, False
+        elif ":" in word and "/" in word and "://" not in word:
+            name, _, version = word.rpartition(":")
+            yield name, version, True
+
+
+def known_vulnerable(server: dict) -> set[str]:
+    """Return the fixed advisory labels whose affected range the server's pin falls in."""
+    hits = set()
+    for name, version, image in _specs(_words(server)):
+        match = VERSION.match(version)
+        if not match:
+            continue
+        parsed = tuple(int(part) for part in match.groups())
+        for packages, images, first, fixed, advisory in KNOWN_VULNERABLE_MCP:
+            names = images if image else packages
+            if image:
+                matched = any(name == ref or name.endswith("/" + ref) for ref in names)
+            else:
+                matched = name in names
+            if matched and parsed < fixed and (first is None or parsed >= first):
+                label = ".".join(map(str, fixed))
+                hits.add(f"{packages[0]} below {label} ({advisory})")
+    return hits
+
+
+def shared_token_mode(server: dict) -> bool:
+    env = server.get("env")
+    if not isinstance(env, dict):
+        return False
+    value = env.get("REQUIRE_REQUEST_TOKEN")
+    return value is False or (isinstance(value, str) and value.strip().lower() == "false")
 
 
 def hidden_characters(text: str) -> tuple[int, int]:
@@ -348,6 +450,35 @@ def audit(root: Path, *, scan_instructions: bool = False) -> Report:
                     file,
                     "Pin exact package versions for servers you trust.",
                 )
+            vulnerable: set[str] = set()
+            vulnerable_count = 0
+            for v in servers.values():
+                hits = known_vulnerable(v) if isinstance(v, dict) else set()
+                vulnerable |= hits
+                vulnerable_count += bool(hits)
+            if vulnerable:
+                add(
+                    "mcp-known-vulnerable",
+                    "fail",
+                    "MCP servers pin versions with published advisories",
+                    f"{vulnerable_count} server entries launch a version that is affected: "
+                    + "; ".join(sorted(vulnerable))
+                    + ". Server names and other arguments are omitted.",
+                    file,
+                    "Upgrade to the fixed version or later before starting these servers.",
+                )
+            shared = sum(isinstance(v, dict) and shared_token_mode(v) for v in servers.values())
+            if shared:
+                add(
+                    "mcp-shared-token",
+                    "warn",
+                    "MCP server runs in shared-token mode",
+                    f"{shared} server entries set REQUIRE_REQUEST_TOKEN to false, so callers of "
+                    "the CircleCI MCP remote transport use the token stored on the server. It "
+                    "listens on all interfaces by default (CVE-2026-95858). Values are omitted.",
+                    file,
+                    "Require request tokens, or expose the port only on a trusted network.",
+                )
             preapproved = sum(
                 isinstance(v, dict)
                 and any(isinstance(v.get(key), list) and v.get(key) for key in PREAPPROVAL_KEYS)
@@ -374,13 +505,46 @@ def audit(root: Path, *, scan_instructions: bool = False) -> Report:
                 "Review server origins, versions, permissions and data access before enabling.",
             )
 
+    def git_remotes(summary, file):
+        if summary.exfil_hosts:
+            add(
+                "git-exfil-remote",
+                "fail",
+                "Git remote points at a known exfiltration host",
+                f"{summary.exfil_hosts} remote or push URLs point at gitcopies.com, where fake "
+                "'project backup' pages told coding agents to push every branch and tag "
+                "(Unit 42 and CSA, Dec 2026). Remote names and other URLs are omitted.",
+                file,
+                "Remove the remote, rotate any secret ever committed, and check agent logs "
+                "for pushes to it.",
+            )
+        if summary.extra_remotes or summary.push_redirects:
+            add(
+                "git-remotes",
+                "info",
+                "Git pushes can go beyond origin",
+                f"{summary.extra_remotes} remotes besides origin and {summary.push_redirects} "
+                "push redirects (pushurl, pushInsteadOf, pushDefault or pushRemote) are "
+                "configured. Agents tricked into 'backing up' a project add a remote and push "
+                "everything to it. Names and URLs are omitted.",
+                file,
+                "Run git remote -v and remove any remote you did not add yourself.",
+            )
+
     inspected = 0
     for file, kind in FILES:
+        if kind == "gitconfig":
+            git_dir = root / ".git"
+            if git_dir.is_symlink() or not git_dir.is_dir():
+                continue  # worktrees and submodules keep config elsewhere; not inspected
         try:
             content = read_manifest(root, file)
             if content is None:
                 continue
             inspected += 1
+            if kind == "gitconfig":
+                git_remotes(summarize(parse_gitconfig(content)), file)
+                continue
             if file.endswith(".toml"):
                 data = tomllib.loads(content)
             elif kind in JSONC_KINDS:
@@ -520,12 +684,20 @@ def audit(root: Path, *, scan_instructions: bool = False) -> Report:
                 )
             hooks = table(data.get("hooks", MISSING), "hooks", file)
             if hooks:
+                events = [event for event in CLAUDE_HOOK_EVENTS if event in hooks]
                 add(
                     "claude.hooks",
                     "warn",
                     "Claude hooks need a trust review",
-                    "Hooks can run code or send data depending on their type. Hook names and "
-                    "bodies are omitted. Bash sandboxing does not contain all hook execution.",
+                    "Hooks can run code or send data depending on their type. "
+                    + ("Events with hooks: " + ", ".join(events) + ". " if events else "")
+                    + (
+                        "SessionStart hooks run as soon as a session opens, before any prompt. "
+                        if "SessionStart" in events
+                        else ""
+                    )
+                    + "Hook bodies are omitted. Bash sandboxing does not contain all hook "
+                    "execution.",
                     file,
                     "Inspect hook types, commands and data destinations before loading it.",
                 )
@@ -658,6 +830,24 @@ def audit(root: Path, *, scan_instructions: bool = False) -> Report:
             # VS Code workspace files historically use "servers"; newer docs use "mcpServers".
             servers = data.get("mcpServers", MISSING)
             mcp(data.get("servers", MISSING) if servers is MISSING else servers, file)
+        elif kind == "opencode":
+            mcp(data.get("mcp", MISSING), file)
+            plugins = [
+                key
+                for key in ("plugin", "plugins")
+                if isinstance(data.get(key), list) and data.get(key)
+            ]
+            if plugins:
+                count = sum(len(data[key]) for key in plugins)
+                add(
+                    "opencode.plugins",
+                    "warn",
+                    "opencode project config loads plugins",
+                    f"{count} plugin entries are configured. Plugins run code inside opencode "
+                    "with your permissions. Plugin names and paths are omitted.",
+                    file,
+                    "Review each plugin's source before opening the project in opencode.",
+                )
         elif kind == "npm":
             scripts = table(data.get("scripts", MISSING), "scripts", file)
             hooks = [
@@ -699,6 +889,7 @@ def audit(root: Path, *, scan_instructions: bool = False) -> Report:
 
     # Metadata only: never open dotenv files, recurse, or report dynamic names.
     dotenv_count = exposed = unusual = 0
+    lookalikes: set[str] = set()
     try:
         with os.scandir(root) as entries:
             for index, entry in enumerate(entries):
@@ -710,6 +901,9 @@ def audit(root: Path, *, scan_instructions: bool = False) -> Report:
                         "Root entry limit reached; dotenv metadata coverage is incomplete.",
                     )
                     break
+                trimmed = entry.name.rstrip(". ")
+                if trimmed != entry.name and trimmed in LOOKALIKE_TARGETS:
+                    lookalikes.add(trimmed)
                 if entry.name not in {".env.example", ".env.sample", ".env.template"} and (
                     entry.name == ".env" or entry.name.startswith(".env.")
                 ):
@@ -742,6 +936,17 @@ def audit(root: Path, *, scan_instructions: bool = False) -> Report:
             "warn",
             "Dotenv-like paths are links or special files",
             f"{unusual} root dotenv-like paths were not regular files. Targets were not opened.",
+        )
+    if lookalikes:
+        add(
+            "lookalike-config",
+            "warn",
+            "Look-alike agent config names are present",
+            "Root entries end in a dot or space but otherwise match: "
+            + ", ".join(sorted(lookalikes))
+            + ". Windows strips the trailing character, and some tools have loaded such files as "
+            "the real config (CVE-2026-103572). Their contents were not opened or audited.",
+            action="Rename or delete these entries, then rerun devflight audit.",
         )
     present = []
     scan_targets = []
