@@ -22,21 +22,21 @@ RULES: tuple[Rule, ...] = (
     Rule(
         "mcp",
         "warn",
-        "Claude, Cursor, VS Code, Gemini CLI, Kiro, Roo Code, opencode",
+        "Claude, Cursor, VS Code, Gemini CLI, Kiro, Roo Code, opencode, Zed",
         "Project MCP server entries, and how many start local commands.",
         "Opening the project can start these servers with your permissions.",
     ),
     Rule(
         "mcp-preapproved",
         "warn",
-        "Claude, Cursor, VS Code, Gemini CLI, Kiro, Roo Code, opencode",
+        "Claude, Cursor, VS Code, Gemini CLI, Kiro, Roo Code, opencode, Zed",
         "autoApprove or alwaysAllow lists on MCP server entries.",
         "The agent can call those tools without asking you.",
     ),
     Rule(
         "mcp-inline-code",
         "fail",
-        "Claude, Cursor, VS Code, Gemini CLI, Kiro, Roo Code, opencode",
+        "Claude, Cursor, VS Code, Gemini CLI, Kiro, Roo Code, opencode, Zed",
         "MCP launchers such as node -e, python -c or sh -c that carry their own program.",
         "The payload lives in the config file, so no script file is there to review.",
         "TrustFall (Adversa AI, May 2026)",
@@ -44,7 +44,7 @@ RULES: tuple[Rule, ...] = (
     Rule(
         "mcp-unpinned",
         "info",
-        "Claude, Cursor, VS Code, Gemini CLI, Kiro, Roo Code, opencode",
+        "Claude, Cursor, VS Code, Gemini CLI, Kiro, Roo Code, opencode, Zed",
         "npx, bunx, pnpx or uvx launchers without a pinned version.",
         "Whatever is published next is what runs next.",
         "Fake MCP servers on GitHub (Dec 2026)",
@@ -52,7 +52,7 @@ RULES: tuple[Rule, ...] = (
     Rule(
         "mcp-known-vulnerable",
         "fail",
-        "Claude, Cursor, VS Code, Gemini CLI, Kiro, Roo Code, opencode",
+        "Claude, Cursor, VS Code, Gemini CLI, Kiro, Roo Code, opencode, Zed",
         "Pinned versions of MCP servers with published advisories: CircleCI MCP 0.16.1 to "
         "0.19.1, mcp-atlassian below 0.22.0, the hijacked zotero-mcp-server 0.18.1.",
         "Those versions can be driven by anyone who reaches them, fetch internal URLs, or "
@@ -62,10 +62,17 @@ RULES: tuple[Rule, ...] = (
     Rule(
         "mcp-shared-token",
         "warn",
-        "Claude, Cursor, VS Code, Gemini CLI, Kiro, Roo Code, opencode",
+        "Claude, Cursor, VS Code, Gemini CLI, Kiro, Roo Code, opencode, Zed",
         "REQUIRE_REQUEST_TOKEN set to false in an MCP server's environment.",
         "Callers use the CircleCI token stored on the server without presenting their own.",
         "CVE-2026-95858",
+    ),
+    Rule(
+        "zed.tool-approval",
+        "warn",
+        "Zed",
+        "agent.tool_permissions.default set to allow, or always_allow_tool_actions set to true.",
+        "Zed's agent then runs tool actions, MCP calls included, without asking.",
     ),
     Rule(
         "gemini.hooks",

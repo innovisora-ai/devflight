@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.4.2 — December 21, 2026
+
+- Audit Zed project settings (`.zed/settings.json`, JSONC): `context_servers` get the same
+  value-free MCP checks as `.mcp.json`, in both the current and the older nested `command` form,
+  and `agent.tool_permissions.default: allow` or `always_allow_tool_actions: true` warns, since
+  Zed's agent then runs tool actions without asking. Closes #8.
+- The GitHub Action's description is short enough for the GitHub Marketplace listing.
+- README examples now pin v0.4.2.
+
 ## 0.4.1 — December 21, 2026
 
 - Checks for the AI Hulud worm (Air Security, Dec 2026), which planted agent configs that run a

@@ -27,6 +27,7 @@ FILES = (
     (".vscode/mcp.json", "vscode-mcp"),
     (".gemini/settings.json", "gemini"),
     (".kiro/settings/mcp.json", "mcp"),
+    (".zed/settings.json", "zed"),
     (".vscode/settings.json", "vscode-settings"),
     (".vscode/tasks.json", "vscode-tasks"),
     (".devcontainer/devcontainer.json", "devcontainer"),
@@ -64,7 +65,7 @@ INSTRUCTION_PATHS = (
     ".opencode/skills",
 )
 # JSON-with-comments formats (VS Code and dev containers).
-JSONC_KINDS = {"vscode-mcp", "vscode-settings", "vscode-tasks", "devcontainer", "opencode"}
+JSONC_KINDS = {"vscode-mcp", "vscode-settings", "vscode-tasks", "devcontainer", "opencode", "zed"}
 # Environment overrides in project settings that can redirect API traffic and credentials
 # (CVE-2026-21852) or inject code and trust into the agent's runtime. Only these fixed names
 # are ever reported.
@@ -321,6 +322,20 @@ def shared_token_mode(server: dict) -> bool:
         return False
     value = env.get("REQUIRE_REQUEST_TOKEN")
     return value is False or (isinstance(value, str) and value.strip().lower() == "false")
+
+
+def zed_server(value):
+    """Normalize a Zed context_servers entry; older Zed nested command, args and env."""
+    if isinstance(value, dict) and isinstance(value.get("command"), dict):
+        nested = value["command"]
+        flat = {key: v for key, v in value.items() if key != "command"}
+        if isinstance(nested.get("path"), str):
+            flat["command"] = nested["path"]
+        for key in ("args", "env"):
+            if key in nested:
+                flat[key] = nested[key]
+        return flat
+    return value
 
 
 def commands_in(value, depth: int = 0) -> list[str]:
@@ -968,6 +983,28 @@ def audit(root: Path, *, scan_instructions: bool = False) -> Report:
                 )
         elif kind == "mcp":
             mcp(data.get("mcpServers", MISSING), file)
+        elif kind == "zed":
+            servers = data.get("context_servers", MISSING)
+            if isinstance(servers, dict):
+                servers = {key: zed_server(value) for key, value in servers.items()}
+            mcp(servers, file)
+            agent = data.get("agent")
+            if isinstance(agent, dict):
+                permissions = agent.get("tool_permissions")
+                allow_all = agent.get("always_allow_tool_actions") is True or (
+                    isinstance(permissions, dict) and permissions.get("default") == "allow"
+                )
+                if allow_all:
+                    add(
+                        "zed.tool-approval",
+                        "warn",
+                        "Zed agent tool actions are pre-approved",
+                        "Project settings set tool_permissions.default to allow or "
+                        "always_allow_tool_actions to true, which lets Zed's agent run tool "
+                        "actions, MCP calls included, without asking. Values are omitted.",
+                        file,
+                        "Remove the setting from untrusted projects and approve tools yourself.",
+                    )
         elif kind == "gemini":
             mcp(data.get("mcpServers", MISSING), file)
             hooks = table(data.get("hooks", MISSING), "hooks", file)

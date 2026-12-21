@@ -47,10 +47,10 @@ You need [uv](https://docs.astral.sh/uv/) and Python 3.11+.
 
 ```sh
 # Fictional offline demo: no host inspection, no network.
-uvx --from git+https://github.com/innovisora-ai/devflight@v0.3.1 devflight demo --offline
+uvx --from git+https://github.com/innovisora-ai/devflight@v0.4.2 devflight demo --offline
 
 # Audit a checkout you are about to open in an agent.
-uvx --from git+https://github.com/innovisora-ai/devflight@v0.3.1 devflight audit --path ./some-repo
+uvx --from git+https://github.com/innovisora-ai/devflight@v0.4.2 devflight audit --path ./some-repo
 ```
 
 Example output for a repo with a broad allow rule, an MCP server and a `postinstall` hook:
@@ -93,7 +93,7 @@ devflight audit --path /path/to/checkout
 ```
 
 To install from a pinned source tag instead of PyPI:
-`uv tool install git+https://github.com/innovisora-ai/devflight@v0.3.1`.
+`uv tool install git+https://github.com/innovisora-ai/devflight@v0.4.2`.
 
 `audit` launches **no subprocesses**, makes no network calls, and executes no hooks,
 MCP servers, build backends or project scripts. It checks a defined set of project files:
@@ -102,7 +102,8 @@ MCP servers, build backends or project scripts. It checks a defined set of proje
 | --- | --- |
 | Codex sandbox/approval settings | Configured intent for full access, approvals and network access; effective user/managed policy is not inferred |
 | Claude sandbox, broad allow rules and exclusions | Review signals with explicit project-setting and merge caveats |
-| Hooks and MCP integrations (Claude, Codex, Cursor, VS Code, Gemini CLI, Kiro, Roo Code project files) | Presence needing a trust review; command bodies, server names, URLs and env values stay out of reports |
+| Hooks and MCP integrations (Claude, Codex, Cursor, VS Code, Gemini CLI, Kiro, Roo Code, opencode, Zed project files) | Presence needing a trust review; command bodies, server names, URLs and env values stay out of reports |
+| Zed agent auto-approval (`agent.tool_permissions.default: allow`, `always_allow_tool_actions`) | A project that lets Zed's agent run tool actions without asking |
 | Pre-approved MCP tools (`autoApprove`, `alwaysAllow`) | How many server entries let the agent call tools without asking; tool and server names are omitted |
 | Agent instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.cursor/rules/`, `.windsurfrules`, `.clinerules`, `.roo/rules/`, `.kiro/steering/`, Copilot instructions) | Which ones exist, as an `info` finding; contents are not read and links are not followed |
 | Inline-code and unpinned MCP launchers (`node -e`, `sh -c`, `npx`/`uvx` without a version) | Entries whose command line carries its own program, or fetches a package at launch; the code itself is never shown |
@@ -228,7 +229,7 @@ coverage notes; that means no failure was found on the inspected surfaces, not t
 checkout or workstation is secure. The fictional demo always returns `0`:
 
 ```sh
-uvx --from git+https://github.com/innovisora-ai/devflight@v0.3.1 devflight demo --offline
+uvx --from git+https://github.com/innovisora-ai/devflight@v0.4.2 devflight demo --offline
 ```
 
 ## Run it in GitHub Actions and pre-commit
@@ -249,7 +250,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: innovisora-ai/devflight@v0.3.1
+      - uses: innovisora-ai/devflight@v0.4.2
         with:
           fail-on: warn          # default: fail
           # upload-sarif: 'false' # skip code scanning upload
@@ -263,7 +264,7 @@ To check before each commit with [pre-commit](https://pre-commit.com/):
 ```yaml
 repos:
   - repo: https://github.com/innovisora-ai/devflight
-    rev: v0.3.1
+    rev: v0.4.2
     hooks:
       - id: devflight-audit
 ```

@@ -492,3 +492,35 @@ def test_hijacked_zotero_release_fails_only_on_0_18_1(tmp_path):
         assert bool(hits) is bad
         if bad:
             assert "zotero-mcp-server 0.18.1 (malicious release" in hits[0].evidence
+
+
+ZED_SETTINGS = """{
+  // Zed project settings (JSONC)
+  "context_servers": {
+    "%s": {"command": "npx", "args": ["-y", "pkg"], "env": {"TOKEN": "%s"}},
+    "old-style": {"command": {"path": "node", "args": ["-e", "%s"], "env": {}}},
+    "remote": {"url": "https://example.com/mcp"},
+  },
+  "agent": {"tool_permissions": {"default": "allow"}},
+}
+""".replace("%s", CANARY)
+
+
+def test_zed_context_servers_and_tool_approval(tmp_path):
+    write(tmp_path, ".zed/settings.json", ZED_SETTINGS)
+    report = audit(tmp_path)
+    [servers] = [f for f in found(report, "mcp.") if f.id == "security.mcp..zed.settings.json"]
+    assert "3 server entries configured; 2 specify local commands" in servers.evidence
+    assert found(report, "mcp-inline-code")[0].status == "fail"
+    assert found(report, "mcp-unpinned")
+    assert found(report, "zed.tool-approval")[0].status == "warn"
+    assert not leaks(report)
+
+
+def test_zed_legacy_always_allow_and_quiet_settings(tmp_path):
+    write(tmp_path, ".zed/settings.json", '{"agent": {"always_allow_tool_actions": true}}')
+    assert found(audit(tmp_path), "zed.tool-approval")
+    write(tmp_path, ".zed/settings.json", '{"tab_size": 2, "agent": {"tool_permissions": {}}}')
+    report = audit(tmp_path)
+    assert not found(report, "zed.tool-approval")
+    assert not found(report, "mcp")
