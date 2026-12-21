@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.1 — December 21, 2026
+
 - Checks for the AI Hulud worm (Air Security, Dec 2026), which planted agent configs that run a
   `.github/setup.js` loader:
   - Gemini CLI hooks in `.gemini/settings.json` warn, naming fixed event names only.

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "devflight"
-version = "0.4.0"
+version = "0.4.1"
 description = "Read-only preflight for AI coding agents: audit Claude Code, Codex, Cursor and MCP config, check Python/Node setup, export SARIF."
 readme = "README.md"
 requires-python = ">=3.11"
