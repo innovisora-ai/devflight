@@ -54,9 +54,10 @@ RULES: tuple[Rule, ...] = (
         "fail",
         "Claude, Cursor, VS Code, Gemini CLI, Kiro, Roo Code, opencode",
         "Pinned versions of MCP servers with published advisories: CircleCI MCP 0.16.1 to "
-        "0.19.1, mcp-atlassian below 0.22.0.",
-        "Those versions can be driven by anyone who reaches them, or fetch internal URLs.",
-        "CVE-2026-95858, GHSA-6rrj-86cw-gg9j",
+        "0.19.1, mcp-atlassian below 0.22.0, the hijacked zotero-mcp-server 0.18.1.",
+        "Those versions can be driven by anyone who reaches them, fetch internal URLs, or "
+        "install malware.",
+        "CVE-2026-95858, GHSA-6rrj-86cw-gg9j, Endor Labs (Dec 2026)",
     ),
     Rule(
         "mcp-shared-token",
@@ -65,6 +66,39 @@ RULES: tuple[Rule, ...] = (
         "REQUIRE_REQUEST_TOKEN set to false in an MCP server's environment.",
         "Callers use the CircleCI token stored on the server without presenting their own.",
         "CVE-2026-95858",
+    ),
+    Rule(
+        "gemini.hooks",
+        "warn",
+        "Gemini CLI",
+        "hooks in .gemini/settings.json, named by fixed event names.",
+        "Hooks run commands, SessionStart ones before any prompt.",
+        "AI Hulud (Air Security, Dec 2026)",
+    ),
+    Rule(
+        "agent-repo-script",
+        "fail",
+        "Claude, Gemini CLI, VS Code, Cursor",
+        "Hook or folder-open task commands that start a script under .github/.",
+        "AI Hulud planted agent configs that all ran its .github/setup.js loader.",
+        "AI Hulud (Air Security, Dec 2026)",
+    ),
+    Rule(
+        "github-large-script",
+        "fail",
+        "Any agent or editor",
+        "Script files directly in .github larger than 1 MB.",
+        "AI Hulud's loader was a 7 MB .github/setup.js.",
+        "AI Hulud (Air Security, Dec 2026)",
+    ),
+    Rule(
+        "workflow-hulud-action",
+        "fail",
+        "GitHub Actions",
+        "Workflow steps that use a deploy-pipeline, deploy-hook or deploy-utils action; fail "
+        "when the file also passes OPS_GITHUB_TOKEN or DEPLOY_PAT.",
+        "AI Hulud added such a step to receive repository secrets.",
+        "AI Hulud (Air Security, Dec 2026)",
     ),
     Rule(
         "git-exfil-remote",
