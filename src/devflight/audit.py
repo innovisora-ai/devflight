@@ -25,7 +25,7 @@ FILES = (
     (".cursor/mcp.json", "mcp"),
     (".roo/mcp.json", "mcp"),
     (".vscode/mcp.json", "vscode-mcp"),
-    (".gemini/settings.json", "mcp"),
+    (".gemini/settings.json", "gemini"),
     (".kiro/settings/mcp.json", "mcp"),
     (".vscode/settings.json", "vscode-settings"),
     (".vscode/tasks.json", "vscode-tasks"),
@@ -196,7 +196,40 @@ KNOWN_VULNERABLE_MCP = (
         (0, 22, 0),
         "GHSA-6rrj-86cw-gg9j",
     ),
+    # A hijacked maintainer account published a dropper as 0.18.1 (Endor Labs, Dec 2026).
+    (
+        ("zotero-mcp-server",),
+        (),
+        (0, 18, 1),
+        (0, 18, 2),
+        "malicious release; 0.18.0 is the last clean version",
+    ),
 )
+# Gemini CLI hook events; only these fixed names are ever reported.
+GEMINI_HOOK_EVENTS = (
+    "SessionStart",
+    "SessionEnd",
+    "BeforeAgent",
+    "AfterAgent",
+    "BeforeModel",
+    "AfterModel",
+    "BeforeToolSelection",
+    "BeforeTool",
+    "AfterTool",
+    "PreCompress",
+    "Notification",
+)
+# A command that starts a script kept in the repository's .github folder, as the AI Hulud
+# worm did with .github/setup.js (Air Security, Dec 2026).
+GITHUB_SCRIPT = re.compile(r"""(?:^|[\s"'=/\\])\.github[/\\]""")
+GITHUB_SCRIPT_SUFFIXES = (".js", ".mjs", ".cjs", ".ts", ".py", ".sh")
+LARGE_SCRIPT_BYTES = 1024 * 1024
+# Composite actions the AI Hulud operator created in victims' own accounts.
+HULUD_ACTIONS = re.compile(
+    r"uses:\s*[\"']?[^\s\"'#]*/deploy-(?:pipeline|hook|utils)-action@", re.IGNORECASE
+)
+HULUD_MARKERS = ("OPS_GITHUB_TOKEN", "DEPLOY_PAT", "pipeline optimization")
+WORKFLOW_MAX_FILES = 64
 VERSION = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 MISSING = object()
 
@@ -274,8 +307,11 @@ def known_vulnerable(server: dict) -> set[str]:
             else:
                 matched = name in names
             if matched and parsed < fixed and (first is None or parsed >= first):
-                label = ".".join(map(str, fixed))
-                hits.add(f"{packages[0]} below {label} ({advisory})")
+                if first is not None and fixed == (*first[:2], first[2] + 1):
+                    version_text = ".".join(map(str, first))
+                else:
+                    version_text = "below " + ".".join(map(str, fixed))
+                hits.add(f"{packages[0]} {version_text} ({advisory})")
     return hits
 
 
@@ -285,6 +321,30 @@ def shared_token_mode(server: dict) -> bool:
         return False
     value = env.get("REQUIRE_REQUEST_TOKEN")
     return value is False or (isinstance(value, str) and value.strip().lower() == "false")
+
+
+def commands_in(value, depth: int = 0) -> list[str]:
+    """Collect "command" strings (and their args) from nested hook configuration."""
+    found: list[str] = []
+    if depth > 6:
+        return found
+    if isinstance(value, dict):
+        command = value.get("command")
+        if isinstance(command, str):
+            args = value.get("args")
+            extra = [a for a in args if isinstance(a, str)] if isinstance(args, list) else []
+            found.append(" ".join([command, *extra]))
+        for child in value.values():
+            if isinstance(child, (dict, list)):
+                found += commands_in(child, depth + 1)
+    elif isinstance(value, list):
+        for child in value[:256]:
+            found += commands_in(child, depth + 1)
+    return found
+
+
+def runs_github_script(command: str) -> bool:
+    return bool(GITHUB_SCRIPT.search(command))
 
 
 def hidden_characters(text: str) -> tuple[int, int]:
@@ -505,6 +565,21 @@ def audit(root: Path, *, scan_instructions: bool = False) -> Report:
                 "Review server origins, versions, permissions and data access before enabling.",
             )
 
+    def repo_loader(commands, file):
+        count = sum(runs_github_script(command) for command in commands)
+        if count:
+            add(
+                "agent-repo-script",
+                "fail",
+                "Agent config runs a script kept in .github",
+                f"{count} hook or auto-run task commands start a script from the repository's "
+                ".github folder. The AI Hulud worm (Air Security, Dec 2026) planted Claude, "
+                "Gemini, Cursor and VS Code configs that all ran .github/setup.js. Commands "
+                "are omitted.",
+                file,
+                "Do not open this project in an agent or editor until you have read the script.",
+            )
+
     def git_remotes(summary, file):
         if summary.exfil_hosts:
             add(
@@ -531,6 +606,69 @@ def audit(root: Path, *, scan_instructions: bool = False) -> Report:
                 "Run git remote -v and remove any remote you did not add yourself.",
             )
 
+    def github_folder():
+        github = root / ".github"
+        if github.is_symlink() or not github.is_dir():
+            return
+        large = 0
+        try:
+            with os.scandir(github) as entries:
+                for index, entry in enumerate(entries):
+                    if index >= 256:
+                        break
+                    if not entry.name.lower().endswith(GITHUB_SCRIPT_SUFFIXES):
+                        continue
+                    info = entry.stat(follow_symlinks=False)
+                    if stat.S_ISREG(info.st_mode) and info.st_size > LARGE_SCRIPT_BYTES:
+                        large += 1
+        except OSError:
+            pass
+        if large:
+            add(
+                "github-large-script",
+                "fail",
+                "Very large script directly in .github",
+                f"{large} script files directly in .github are over 1 MB. AI Hulud's "
+                ".github/setup.js loader was 6.9 to 7.5 MB. Names are omitted.",
+                ".github",
+                "Check who added these files and what runs them before opening the project.",
+            )
+        workflows = github / "workflows"
+        if workflows.is_symlink() or not workflows.is_dir():
+            return
+        try:
+            with os.scandir(workflows) as entries:
+                names = sorted(
+                    entry.name
+                    for entry in entries
+                    if entry.name.lower().endswith((".yml", ".yaml"))
+                )[:WORKFLOW_MAX_FILES]
+        except OSError:
+            return
+        known = marked = 0
+        for name in names:
+            try:
+                content = read_bounded_bytes(root, ".github/workflows/" + name)
+            except ManifestError:
+                continue
+            text = (content or b"").decode("utf-8", errors="ignore")
+            if HULUD_ACTIONS.search(text):
+                known += 1
+                marked += any(marker in text for marker in HULUD_MARKERS)
+        if known:
+            add(
+                "workflow-hulud-action",
+                "fail" if marked else "warn",
+                "Workflow uses an action named like AI Hulud's",
+                f"{known} workflow files use a deploy-pipeline, deploy-hook or deploy-utils "
+                "action, the names AI Hulud created in victims' accounts to receive repository "
+                f"secrets (Air Security, Dec 2026); {marked} also pass the secrets it used. "
+                "Workflow names and values are omitted.",
+                ".github/workflows",
+                "Check who added the step and what the action runs; revoke exposed tokens.",
+            )
+
+    github_folder()
     inspected = 0
     for file, kind in FILES:
         if kind == "gitconfig":
@@ -701,6 +839,7 @@ def audit(root: Path, *, scan_instructions: bool = False) -> Report:
                     file,
                     "Inspect hook types, commands and data destinations before loading it.",
                 )
+                repo_loader(commands_in(hooks), file)
             enable_all = control(data, "enableAllProjectMcpServers", bool, file)
             enabled = strings(data, "enabledMcpjsonServers", file)
             if enable_all is True or enabled:
@@ -775,12 +914,15 @@ def audit(root: Path, *, scan_instructions: bool = False) -> Report:
                 )
         elif kind == "vscode-tasks":
             tasks = data.get("tasks", [])
-            folder_open = sum(
-                isinstance(task, dict)
+            auto_tasks = [
+                task
+                for task in (tasks if isinstance(tasks, list) else [])
+                if isinstance(task, dict)
                 and isinstance(task.get("runOptions"), dict)
                 and task["runOptions"].get("runOn") == "folderOpen"
-                for task in (tasks if isinstance(tasks, list) else [])
-            )
+            ]
+            folder_open = len(auto_tasks)
+            repo_loader(commands_in(auto_tasks), file)
             if folder_open:
                 add(
                     "vscode.folder-open-task",
@@ -826,6 +968,27 @@ def audit(root: Path, *, scan_instructions: bool = False) -> Report:
                 )
         elif kind == "mcp":
             mcp(data.get("mcpServers", MISSING), file)
+        elif kind == "gemini":
+            mcp(data.get("mcpServers", MISSING), file)
+            hooks = table(data.get("hooks", MISSING), "hooks", file)
+            if hooks:
+                events = [event for event in GEMINI_HOOK_EVENTS if event in hooks]
+                add(
+                    "gemini.hooks",
+                    "warn",
+                    "Gemini CLI hooks need a trust review",
+                    "Hooks run commands when Gemini CLI reaches these points. "
+                    + ("Events with hooks: " + ", ".join(events) + ". " if events else "")
+                    + (
+                        "SessionStart hooks run as soon as a session opens, before any prompt. "
+                        if "SessionStart" in events
+                        else ""
+                    )
+                    + "Hook bodies are omitted.",
+                    file,
+                    "Inspect each hook command before starting Gemini CLI in this project.",
+                )
+                repo_loader(commands_in(hooks), file)
         elif kind == "vscode-mcp":
             # VS Code workspace files historically use "servers"; newer docs use "mcpServers".
             servers = data.get("mcpServers", MISSING)
@@ -1002,7 +1165,8 @@ def audit(root: Path, *, scan_instructions: bool = False) -> Report:
         "coverage",
         "info",
         "Static audit coverage",
-        f"Inspected {inspected} named project configuration files plus root dotenv metadata"
+        f"Inspected {inspected} named project configuration files plus root dotenv and "
+        ".github script metadata and workflow action names"
         + (
             ", and scanned agent instruction text for hidden characters. "
             if scan_instructions

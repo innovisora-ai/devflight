@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Checks for the AI Hulud worm (Air Security, Dec 2026), which planted agent configs that run a
+  `.github/setup.js` loader:
+  - Gemini CLI hooks in `.gemini/settings.json` warn, naming fixed event names only.
+  - Claude or Gemini hooks and VS Code folder-open tasks whose command starts a script under
+    `.github/` fail.
+  - Script files directly in `.github` larger than 1 MB fail.
+  - Workflow steps using a `deploy-pipeline`, `deploy-hook` or `deploy-utils` action warn, and
+    fail when the file also passes `OPS_GITHUB_TOKEN` or `DEPLOY_PAT`.
+- `zotero-mcp-server` 0.18.1, published from a hijacked maintainer account (Endor Labs,
+  Dec 2026), joins the known-bad MCP version list. 0.18.0 is the last clean version.
+
 ## 0.4.0 — December 14, 2026
 
 - `devflight diff --base base.json --head head.json` compares two saved audits, such as a pull
