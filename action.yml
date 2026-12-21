@@ -1,7 +1,7 @@
 name: Devflight agent-config audit
 description: >-
-  Read-only audit of a repository's AI coding-agent and MCP configuration and install
-  hooks, with SARIF for GitHub code scanning. Runs nothing from the audited project.
+  Read-only audit of AI coding-agent and MCP config, with SARIF for code scanning. Runs
+  nothing from the audited repo.
 author: Innovisora AI
 branding:
   icon: shield
